@@ -205,6 +205,15 @@ def test_hotkeys_and_ui_smoke() -> None:
         )
         inplace.hide()
         live = LiveTranslateFrame(cfg, ocr, translator)
+        live.start_around_rect(QRect(100, 100, 420, 320))
+        app.processEvents()
+        vp_before = live._viewport.size()
+        huge_html = "<p>" + "<br>".join(f"Line {i} translated chat message" for i in range(40)) + "</p>"
+        live._apply_result("plain", huge_html, "ZH-CN → VI · Chat (10)", "")
+        app.processEvents()
+        vp_after = live._viewport.size()
+        assert vp_before == vp_after, f"Viewport jumped! {vp_before} != {vp_after}"
+        live.stop_and_hide()
         hist_dlg = HistoryDialog(hist, tts)
         settings = SettingsDialog(cfg, winocr_langs=["en-US"])
         assert all(w is not None for w in (overlay, popup, inplace, live, hist_dlg, settings))
@@ -218,21 +227,21 @@ def test_chat_layout_and_translation() -> None:
     boxes = [
         OcrBox(10, 14, 34, 36, "AL", fg_rgb=(255, 255, 255), bg_rgb=(220, 70, 80), bg_sat=0.68, bg_chroma=150),
         OcrBox(56, 10, 140, 28, "Alice", fg_rgb=(80, 180, 255), bg_rgb=(24, 37, 51), fg_sat=0.68, fg_chroma=175),
-        OcrBox(56, 32, 320, 52, "Are you ready for the release?", fg_rgb=(240, 240, 240), bg_rgb=(24, 37, 51)),
-        OcrBox(330, 34, 390, 50, "10:15 AM", fg_rgb=(140, 150, 165), bg_rgb=(24, 37, 51)),
+        OcrBox(56, 32, 320, 52, "Are you ready for the release? edited 8:36 CH", fg_rgb=(240, 240, 240), bg_rgb=(24, 37, 51)),
         OcrBox(56, 76, 120, 94, "Bob", fg_rgb=(110, 230, 140), bg_rgb=(24, 37, 51), fg_sat=0.52, fg_chroma=120),
-        OcrBox(56, 98, 280, 118, "Yes, shipping tonight!", fg_rgb=(240, 240, 240), bg_rgb=(24, 37, 51)),
-        OcrBox(290, 100, 355, 116, "10:16 AM", fg_rgb=(140, 150, 165), bg_rgb=(24, 37, 51)),
+        OcrBox(56, 98, 280, 118, "vt3是什么8:36 CH", fg_rgb=(240, 240, 240), bg_rgb=(24, 37, 51)),
     ]
     msgs = parse_chat_layout(boxes)
     assert len(msgs) == 2 and msgs[0].sender == "Alice" and msgs[1].sender == "Bob"
+    assert "edited" not in msgs[0].body.lower() and msgs[0].timestamp == "8:36 CH"
+    assert msgs[1].body == "vt3是什么" and msgs[1].timestamp == "8:36 CH"
     tr = TranslatorService()
     try:
         translated_msgs, detected, _ = tr.translate_chat_messages(msgs, target_lang="vi")
         plain = format_chat_plain(translated_msgs, translated=True)
         html_out = format_chat_html(translated_msgs)
         assert "Alice" in plain and "Bob" in plain and "<table" in html_out
-        print(f"[PASS] Chat bubble layout detection & parallel translation ({detected}->vi)")
+        print(f"[PASS] Chat bubble layout detection, edited/inline timestamp strip & parallel translation ({detected}->vi)")
     finally:
         tr.close()
 

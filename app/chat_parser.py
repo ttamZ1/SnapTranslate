@@ -73,19 +73,23 @@ class _VisualRow:
 
 _CJK_RE = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af\uff00-\uffef]")
 
-# Standalone timestamp boxes, e.g. "2:40 CH", "14:32", "9:05 AM", "✓✓ 10:12", "Today at 2:40 PM"
+# Standalone timestamp boxes, e.g. "2:40 CH", "edited 8:36 CH", "14:32", "9:05 AM", "✓✓ 10:12"
 _TIMESTAMP_ONLY_RE = re.compile(
     r"^(?:(?:today|yesterday|hôm nay|hôm qua|今天|昨天)\s*(?:at|lúc)?\s*)?"
+    r"(?:(?:edited|đã\s*chỉnh\s*sửa|đã\s*sửa|已编辑)\s*)?"
     r"(?:[✓✔↩↪←↙↳]\s*(?:\d{1,3}\s*)?)?"
     r"(\d{1,2}[:.]\d{2}(?:\s*(?:AM|PM|SA|CH))?)\s*[✓✔]*$",
     re.IGNORECASE,
 )
 
-# Timestamp merged onto the end of a message box by OCR, optionally preceded by a misread reply icon
-# such as "现在多进程嘎嘎乱杀。 6 1 2:41 CH" (where "↩ 1" is OCR'd as "6 1").
+# Timestamp merged onto the end of a message box by OCR (even when OCR drops the space
+# before '8:36 CH', or includes 'edited' / reply-icon artifacts like '↩ 1' -> '6 1').
 _TRAILING_TIMESTAMP_RE = re.compile(
-    r"(?P<prefix>\s+(?:[↩↪←↙↳✓✔]\s*\d{0,3}|[6G9cC]\s+\d{1,3}))?"
-    r"\s+(?P<ts>\d{1,2}:\d{2}(?:\s*(?:AM|PM|SA|CH))?)\s*[✓✔]*$",
+    r"(?P<prefix>\s*(?:(?:edited|đã\s*chỉnh\s*sửa|đã\s*sửa|已编辑)\s*|[↩↪←↙↳✓✔]\s*\d{0,3}\s*|\s+[6G9cC]\s+\d{1,3}\s*))?"
+    r"(?<!\d)(?P<ts>\d{1,2}:\d{2}\s*(?:AM|PM|SA|CH))\s*[✓✔]*$"
+    r"|"
+    r"(?P<prefix2>\s+(?:(?:edited|đã\s*chỉnh\s*sửa|đã\s*sửa|已编辑)\s*|[↩↪←↙↳✓✔]\s*\d{0,3}\s*|[6G9cC]\s+\d{1,3}\s*))?"
+    r"\s+(?P<ts2>\d{1,2}:\d{2})\s*[✓✔]*$",
     re.IGNORECASE,
 )
 
@@ -147,12 +151,14 @@ def _join_body_lines(lines: Sequence[str]) -> str:
 
 
 def _extract_trailing_timestamp(text: str) -> tuple[str, str]:
-    """Strip an inline trailing chat timestamp (and optional reply-icon artifact) from a row."""
+    """Strip an inline trailing chat timestamp (and optional 'edited' / reply-icon artifact)."""
     m = _TRAILING_TIMESTAMP_RE.search(text)
     if not m:
         return text.strip(), ""
-    ts = m.group("ts").strip()
+    ts = (m.group("ts") or m.group("ts2") or "").strip()
     body = text[: m.start()].strip()
+    # Clean trailing "edited" / "đã chỉnh sửa" left over if split awkwardly
+    body = re.sub(r"\s*(?:edited|đã\s*chỉnh\s*sửa|đã\s*sửa|已编辑)\s*$", "", body, flags=re.IGNORECASE).strip()
     if not body:
         return text.strip(), ""
     return body, ts
@@ -514,7 +520,7 @@ def format_chat_html(messages: Sequence[ChatMessage], compact: bool = False) -> 
                 f'<span style="color:{accent}; font-weight:700; font-size:{sender_font};">'
                 f"{html.escape(m.sender)}</span>"
                 if m.sender
-                else '<span style="color:#94A3B8; font-weight:600; font-size:11.5px;">Tin nhắn</span>'
+                else '<span style="color:#64748B; font-weight:600; font-size:11px;">↳ tiếp</span>'
             )
             ts_part = (
                 f'<span style="color:#64748B; font-size:11px;">&nbsp;&nbsp;'

@@ -1,4 +1,12 @@
-"""Live Pin Region (Khung dịch trực tiếp) with transparent click-through viewport."""
+"""Rock-solid Live Pin Region (Khung dịch trực tiếp) with separate docked result panel.
+
+Architecture:
+- LiveTranslateFrame is ONLY the locked transparent capture frame (top toolbar + hollow viewport).
+  Its geometry NEVER auto-resizes when translations arrive, eliminating viewport jumping and
+  preventing self-capture feedback loops.
+- _LiveResultPanel is an independent scrollable dark-glass window docked cleanly beside (or below)
+  the capture frame, keeping original text and live translations crystal clear side-by-side.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +16,7 @@ from difflib import SequenceMatcher
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -16,6 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
@@ -34,26 +43,174 @@ from app.ui.styles import DARK_GLASS_QSS
 
 
 class _ViewportFrame(QWidget):
-    """Transparent hollow capture viewport; alpha=0 interior stays crystal clear."""
+    """Transparent hollow capture viewport; alpha=0 interior stays crystal clear & click-through."""
 
     def __init__(self) -> None:
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setMinimumSize(180, 64)
+        self.setMinimumSize(160, 56)
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        # Crisp glowing thin border ONLY along the perimeter (interior alpha = 0!)
-        pen = QPen(QColor(56, 189, 248, 220), 2.0)
-        painter.setPen(pen)
+        r = self.rect().adjusted(1, 1, -2, -2)
+
+        # Crisp cyan capture perimeter
+        painter.setPen(QPen(QColor(56, 189, 248, 225), 2.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(self.rect().adjusted(1, 1, -2, -2))
+        painter.drawRect(r)
+
+        # Solid translucent bottom-right corner grip so mouse hit-testing always grabs cleanly
+        gx, gy = r.right(), r.bottom()
+        grip_box = QRect(gx - 22, gy - 22, 22, 22)
+        painter.setPen(QPen(QColor(56, 189, 248, 220), 1.2))
+        painter.setBrush(QColor(15, 23, 42, 225))
+        painter.drawRoundedRect(grip_box, 5, 5)
+
+        grip_pen = QPen(QColor(125, 211, 252, 255), 2.0)
+        grip_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(grip_pen)
+        painter.drawLine(gx - 15, gy - 5, gx - 5, gy - 15)
+        painter.drawLine(gx - 10, gy - 5, gx - 5, gy - 10)
         painter.end()
 
 
+class _LiveResultPanel(QWidget):
+    """Separate scrollable dark-glass translation panel docked beside/below the capture frame."""
+
+    copyRequested = Signal()
+    closeRequested = Signal()
+
+    def __init__(self) -> None:
+        super().__init__(
+            None,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setStyleSheet(DARK_GLASS_QSS)
+        self.setMinimumSize(280, 120)
+
+        self._drag_offset: QPoint | None = None
+        self._resizing = False
+        self._resize_origin = QPoint()
+        self._resize_start_size = self.size()
+        self.manually_moved = False
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        self._card = QFrame()
+        self._card.setObjectName("CardContainer")
+        outer.addWidget(self._card)
+
+        layout = QVBoxLayout(self._card)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(6)
+
+        # Header bar
+        self._header = QWidget()
+        hdr = QHBoxLayout(self._header)
+        hdr.setContentsMargins(2, 0, 2, 0)
+        hdr.setSpacing(6)
+
+        self._title_badge = QLabel("✦ Bản dịch trực tiếp")
+        self._title_badge.setObjectName("LangBadge")
+        hdr.addWidget(self._title_badge)
+
+        hdr.addStretch(1)
+
+        self._copy_btn = QPushButton("Copy")
+        self._copy_btn.setToolTip("Copy bản dịch hiện tại")
+        self._copy_btn.clicked.connect(self.copyRequested.emit)
+        hdr.addWidget(self._copy_btn)
+
+        close_btn = QPushButton("✕")
+        close_btn.setObjectName("CloseBtn")
+        close_btn.setToolTip("Đóng khung dịch trực tiếp (Esc)")
+        close_btn.clicked.connect(self.closeRequested.emit)
+        hdr.addWidget(close_btn)
+
+        layout.addWidget(self._header)
+
+        # Scrollable rich-text output — NEVER forces parent window resize!
+        self._viewer = QTextBrowser()
+        self._viewer.setObjectName("TranslatedView")
+        self._viewer.setOpenLinks(False)
+        self._viewer.setFrameShape(QFrame.Shape.NoFrame)
+        self._viewer.setPlainText("Đặt khung xanh lên vùng có chữ để dịch tự động...")
+        layout.addWidget(self._viewer, 1)
+
+        # Subtle bottom-right resize grip row
+        foot = QHBoxLayout()
+        foot.setContentsMargins(2, 0, 0, 0)
+        self._hint_lbl = QLabel("Kéo thanh trên để di chuyển · Cuộn để xem thêm")
+        self._hint_lbl.setObjectName("MetaLabel")
+        foot.addWidget(self._hint_lbl, 1)
+
+        self._grip = QLabel("◢")
+        self._grip.setCursor(Qt.CursorShape.SizeFDiagCursor)
+        self._grip.setStyleSheet("color: #64748B; font-size: 13px;")
+        foot.addWidget(self._grip)
+        layout.addLayout(foot)
+
+    def set_content(self, badge: str, plain_text: str, rich_html: str = "") -> None:
+        if badge:
+            self._title_badge.setText(badge)
+        sb = self._viewer.verticalScrollBar()
+        was_at_bottom = sb.value() >= sb.maximum() - 12
+        if rich_html:
+            self._viewer.setHtml(rich_html)
+        else:
+            self._viewer.setPlainText(plain_text)
+        if was_at_bottom:
+            sb.setValue(sb.maximum())
+
+    def set_copy_feedback(self, copied: bool) -> None:
+        self._copy_btn.setText("Đã copy ✓" if copied else "Copy")
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.closeRequested.emit()
+            return
+        super().keyPressEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        pos = event.position().toPoint()
+        grip_rect = QRect(self.width() - 28, self.height() - 28, 28, 28)
+        if grip_rect.contains(pos):
+            self._resizing = True
+            self._resize_origin = event.globalPosition().toPoint()
+            self._resize_start_size = self.size()
+            event.accept()
+            return
+        if pos.y() <= 44:
+            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self.manually_moved = True
+            event.accept()
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._resizing:
+            delta = event.globalPosition().toPoint() - self._resize_origin
+            new_w = max(self.minimumWidth(), self._resize_start_size.width() + delta.x())
+            new_h = max(self.minimumHeight(), self._resize_start_size.height() + delta.y())
+            self.resize(new_w, new_h)
+            event.accept()
+        elif self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            event.accept()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        self._drag_offset = None
+        self._resizing = False
+        super().mouseReleaseEvent(event)
+
+
 class LiveTranslateFrame(QWidget):
-    """Draggable, resizable live auto-translating screen region window."""
+    """Locked transparent capture frame paired with a non-overlapping scrollable Result Panel."""
 
     _translationReady = Signal(str, str, str, str)  # (plain, html, status_badge, error_msg)
 
@@ -71,13 +228,14 @@ class LiveTranslateFrame(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setStyleSheet(DARK_GLASS_QSS)
-        self.setMinimumSize(320, 175)
+        self.setMinimumSize(260, 100)
 
         self._config = config
         self._ocr = ocr_engine
         self._translator = translator
         self._paused = False
         self._busy = False
+        self._docked = True
         self._last_thumb: np.ndarray | None = None
         self._last_ocr_text = ""
         self._last_translated = ""
@@ -91,7 +249,7 @@ class LiveTranslateFrame(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # Compact draggable top control bar
+        # Compact draggable top control bar (fixed height 36px)
         self._toolbar = QFrame()
         self._toolbar.setObjectName("LiveToolbar")
         self._toolbar.setFixedHeight(36)
@@ -103,7 +261,7 @@ class LiveTranslateFrame(QWidget):
         self._status_dot.setStyleSheet("color: #38BDF8; font-weight: 700; font-size: 11px;")
         tb.addWidget(self._status_dot)
 
-        self._badge = QLabel("Đặt khung lên vùng có chữ")
+        self._badge = QLabel("Khung quét cố định")
         self._badge.setObjectName("MetaLabel")
         tb.addWidget(self._badge)
         tb.addStretch(1)
@@ -117,17 +275,19 @@ class LiveTranslateFrame(QWidget):
         self._target_combo.currentIndexChanged.connect(self._on_lang_changed)
         tb.addWidget(self._target_combo)
 
+        self._dock_btn = QPushButton("🔗")
+        self._dock_btn.setObjectName("IconBtn")
+        self._dock_btn.setCheckable(True)
+        self._dock_btn.setChecked(True)
+        self._dock_btn.setToolTip("Tự động ghép bảng dịch sát cạnh khung quét")
+        self._dock_btn.toggled.connect(self._on_dock_toggled)
+        tb.addWidget(self._dock_btn)
+
         self._pause_btn = QPushButton("⏸")
         self._pause_btn.setObjectName("IconBtn")
         self._pause_btn.setToolTip("Tạm dừng / Tiếp tục")
         self._pause_btn.clicked.connect(self._toggle_pause)
         tb.addWidget(self._pause_btn)
-
-        self._copy_btn = QPushButton("📋")
-        self._copy_btn.setObjectName("IconBtn")
-        self._copy_btn.setToolTip("Copy bản dịch hiện tại")
-        self._copy_btn.clicked.connect(self._copy_current)
-        tb.addWidget(self._copy_btn)
 
         close_btn = QPushButton("✕")
         close_btn.setObjectName("CloseBtn")
@@ -137,32 +297,14 @@ class LiveTranslateFrame(QWidget):
 
         root.addWidget(self._toolbar)
 
-        # Transparent capture viewport
+        # Transparent capture viewport fills 100% of remaining space — NEVER resizes on its own!
         self._viewport = _ViewportFrame()
         root.addWidget(self._viewport, 1)
 
-        # Attached bottom live subtitle box
-        self._subtitle_frame = QFrame()
-        self._subtitle_frame.setObjectName("LiveSubtitle")
-        sub_layout = QHBoxLayout(self._subtitle_frame)
-        sub_layout.setContentsMargins(12, 8, 8, 8)
-        sub_layout.setSpacing(6)
-
-        self._subtitle_label = QLabel("Sẵn sàng dịch tự động khi chữ trong khung thay đổi...")
-        self._subtitle_label.setWordWrap(True)
-        self._subtitle_label.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-        )
-        self._subtitle_label.setStyleSheet("font-size: 13.5px; color: #F8FAFC;")
-        sub_layout.addWidget(self._subtitle_label, 1)
-
-        self._grip = QLabel("◢")
-        self._grip.setCursor(Qt.CursorShape.SizeFDiagCursor)
-        self._grip.setStyleSheet("color: #64748B; font-size: 14px; padding-top: 12px;")
-        self._grip.setToolTip("Kéo góc này để thay đổi kích thước khung")
-        sub_layout.addWidget(self._grip, 0, Qt.AlignmentFlag.AlignBottom)
-
-        root.addWidget(self._subtitle_frame)
+        # Companion scrollable result panel
+        self._result_panel = _LiveResultPanel()
+        self._result_panel.copyRequested.connect(self._copy_current)
+        self._result_panel.closeRequested.connect(self.stop_and_hide)
 
         self._translationReady.connect(self._apply_result)
 
@@ -171,6 +313,9 @@ class LiveTranslateFrame(QWidget):
 
     def start_around_rect(self, anchor_rect: QRect | None = None) -> None:
         self._paused = False
+        self._docked = True
+        self._dock_btn.setChecked(True)
+        self._result_panel.manually_moved = False
         self._pause_btn.setText("⏸")
         self._status_dot.setText("● LIVE")
         self._status_dot.setStyleSheet("color: #38BDF8; font-weight: 700; font-size: 11px;")
@@ -178,22 +323,85 @@ class LiveTranslateFrame(QWidget):
         self._last_ocr_text = ""
 
         if anchor_rect is not None and anchor_rect.width() >= 40 and anchor_rect.height() >= 20:
-            vp_w = max(320, anchor_rect.width() + 12)
-            vp_h = max(72, anchor_rect.height() + 12)
-            total_h = 36 + vp_h + 76
-            self.setGeometry(anchor_rect.left() - 6, max(20, anchor_rect.top() - 42), vp_w, total_h)
+            w = max(280, anchor_rect.width() + 8)
+            h = 36 + max(64, anchor_rect.height() + 8)
+            x = anchor_rect.left() - 4
+            y = max(8, anchor_rect.top() - 40)
+            self.setGeometry(x, y, w, h)
         else:
-            self.resize(520, 220)
+            self.resize(480, 220)
 
         self.setWindowOpacity(self._config.live_opacity)
+        self._result_panel.setWindowOpacity(self._config.live_opacity)
+        self._result_panel.set_content(
+            "✦ Đang quét...", "Đang đọc chữ và dịch tự động trong khung xanh..."
+        )
+
         self.show()
         self.raise_()
+        self._position_result_panel(force=True)
+        self._result_panel.show()
+        self._result_panel.raise_()
+
         self._timer.start(max(350, int(self._config.live_interval_ms)))
         QTimer.singleShot(120, self._tick)
 
+    def _position_result_panel(self, force: bool = False) -> None:
+        """Dock Result Panel cleanly outside the capture frame (side-by-side or below)."""
+        if not force and (not self._docked or self._result_panel.manually_moved):
+            return
+
+        frame = self.frameGeometry()
+        screen = QGuiApplication.screenAt(frame.center()) or QGuiApplication.primaryScreen()
+        avail = screen.availableGeometry()
+        gap = 8
+
+        right_space = avail.right() - frame.right() - gap
+        left_space = frame.left() - avail.left() - gap
+        bottom_space = avail.bottom() - frame.bottom() - gap
+        top_space = frame.top() - avail.top() - gap
+
+        # Prefer side-by-side docking for tall regions (chat/manga/documents) when space allows
+        is_tall = frame.height() >= 190
+        if is_tall and right_space >= 320:
+            pw = min(460, max(320, min(frame.width(), right_space - 6)))
+            ph = max(200, min(frame.height(), avail.height() - 24))
+            px = frame.right() + gap
+            py = max(avail.top() + 8, min(frame.top(), avail.bottom() - ph - 8))
+        elif is_tall and left_space >= 320:
+            pw = min(460, max(320, min(frame.width(), left_space - 6)))
+            ph = max(200, min(frame.height(), avail.height() - 24))
+            px = frame.left() - gap - pw
+            py = max(avail.top() + 8, min(frame.top(), avail.bottom() - ph - 8))
+        elif bottom_space >= 150:
+            pw = max(340, min(frame.width(), avail.width() - 24))
+            ph = min(260, max(150, bottom_space - 10))
+            px = max(avail.left() + 8, min(frame.left(), avail.right() - pw - 8))
+            py = frame.bottom() + gap
+        elif top_space >= 150:
+            pw = max(340, min(frame.width(), avail.width() - 24))
+            ph = min(260, max(150, top_space - 10))
+            px = max(avail.left() + 8, min(frame.left(), avail.right() - pw - 8))
+            py = frame.top() - gap - ph
+        else:
+            # Fallback: dock right/bottom clamped cleanly
+            pw = min(400, max(300, avail.width() // 3))
+            ph = min(240, max(160, avail.height() // 3))
+            px = max(avail.left() + 8, avail.right() - pw - 12)
+            py = max(avail.top() + 8, avail.bottom() - ph - 12)
+
+        self._result_panel.setGeometry(px, py, pw, ph)
+
     def stop_and_hide(self) -> None:
         self._timer.stop()
+        self._result_panel.hide()
         self.hide()
+
+    def _on_dock_toggled(self, checked: bool) -> None:
+        self._docked = checked
+        if checked:
+            self._result_panel.manually_moved = False
+            self._position_result_panel(force=True)
 
     def _toggle_pause(self) -> None:
         self._paused = not self._paused
@@ -218,8 +426,8 @@ class LiveTranslateFrame(QWidget):
     def _copy_current(self) -> None:
         if self._last_translated:
             QApplication.clipboard().setText(self._last_translated)
-            self._badge.setText("Đã copy ✓")
-            QTimer.singleShot(1200, lambda: self._badge.setText("Đang theo dõi"))
+            self._result_panel.set_copy_feedback(True)
+            QTimer.singleShot(1200, lambda: self._result_panel.set_copy_feedback(False))
 
     def _compute_viewport_physical_region(self) -> CaptureRegion:
         win_rect = get_window_physical_rect(int(self.winId()))
@@ -242,11 +450,22 @@ class LiveTranslateFrame(QWidget):
         if not region.is_valid:
             return
 
+        # Guard against self-capture if user manually dragged the result panel over the capture box
+        if self._result_panel.isVisible():
+            vp_global = QRect(
+                self.mapToGlobal(self._viewport.geometry().topLeft()),
+                self._viewport.size(),
+            )
+            if vp_global.intersects(self._result_panel.frameGeometry()):
+                return
+
         self._busy = True
         target_lang = str(self._target_combo.currentData())
         source_lang = self._config.source_lang
         ocr_engine_pref = self._config.ocr_engine
         winocr_lang = self._config.winocr_lang
+        smart_flip = self._config.smart_auto_flip
+        secondary_lang = self._config.secondary_lang
 
         def worker() -> None:
             try:
@@ -261,12 +480,12 @@ class LiveTranslateFrame(QWidget):
                     return
 
                 thumb = np.asarray(
-                    img.resize((64, 16), Image.Resampling.BILINEAR).convert("L"),
+                    img.resize((96, 48), Image.Resampling.BILINEAR).convert("L"),
                     dtype=np.float32,
                 )
                 if self._last_thumb is not None and self._last_thumb.shape == thumb.shape:
                     diff = float(np.mean(np.abs(thumb - self._last_thumb)))
-                    if diff < 1.8:
+                    if diff < 1.6:
                         return
                 self._last_thumb = thumb
 
@@ -279,7 +498,6 @@ class LiveTranslateFrame(QWidget):
                 if not text:
                     return
 
-                # Skip re-translating if OCR text is virtually identical
                 if self._last_ocr_text:
                     ratio = SequenceMatcher(None, self._last_ocr_text, text).ratio()
                     if ratio >= 0.96:
@@ -291,8 +509,8 @@ class LiveTranslateFrame(QWidget):
                         ocr_res.chat_messages,
                         target_lang=target_lang,
                         source_lang=source_lang,
-                        smart_auto_flip=self._config.smart_auto_flip,
-                        secondary_lang=self._config.secondary_lang,
+                        smart_auto_flip=smart_flip,
+                        secondary_lang=secondary_lang,
                     )
                     plain_out = format_chat_plain(chat_msgs, translated=True)
                     html_out = format_chat_html(chat_msgs, compact=True)
@@ -306,10 +524,11 @@ class LiveTranslateFrame(QWidget):
                         text,
                         target_lang=target_lang,
                         source_lang=source_lang,
-                        smart_auto_flip=self._config.smart_auto_flip,
-                        secondary_lang=self._config.secondary_lang,
+                        smart_auto_flip=smart_flip,
+                        secondary_lang=secondary_lang,
                     )
-                    badge = f"{tr.detected_source.upper()} → {tr.target_lang.upper()} · {ocr_res.engine}"
+                    arrow = "⇄" if tr.auto_flipped else "→"
+                    badge = f"{tr.detected_source.upper()} {arrow} {tr.target_lang.upper()} · {ocr_res.engine}"
                     self._translationReady.emit(tr.translated_text, "", badge, "")
             except Exception as exc:
                 self._translationReady.emit("", "", "Lỗi kết nối", str(exc))
@@ -322,16 +541,13 @@ class LiveTranslateFrame(QWidget):
         if badge:
             self._badge.setText(badge)
         if error_msg:
-            self._subtitle_label.setTextFormat(Qt.TextFormat.PlainText)
-            self._subtitle_label.setText(error_msg)
+            self._result_panel.set_content(badge or "Thông báo", error_msg)
         elif rich_html:
             self._last_translated = translated
-            self._subtitle_label.setTextFormat(Qt.TextFormat.RichText)
-            self._subtitle_label.setText(rich_html)
+            self._result_panel.set_content(badge, translated, rich_html)
         elif translated:
             self._last_translated = translated
-            self._subtitle_label.setTextFormat(Qt.TextFormat.PlainText)
-            self._subtitle_label.setText(translated)
+            self._result_panel.set_content(badge, translated)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Escape:
@@ -343,19 +559,14 @@ class LiveTranslateFrame(QWidget):
         if event.button() != Qt.MouseButton.LeftButton:
             return
         pos = event.position().toPoint()
-        grip_rect = QRect(
-            self.width() - 28,
-            self.height() - 28,
-            28,
-            28,
-        )
+        grip_rect = QRect(self.width() - 28, self.height() - 28, 28, 28)
         if grip_rect.contains(pos):
             self._resizing = True
             self._resize_origin = event.globalPosition().toPoint()
             self._resize_start_size = self.size()
             event.accept()
             return
-        if self._toolbar.geometry().contains(pos) or self._subtitle_frame.geometry().contains(pos):
+        if self._toolbar.geometry().contains(pos):
             self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
             event.accept()
 
@@ -365,9 +576,11 @@ class LiveTranslateFrame(QWidget):
             new_w = max(self.minimumWidth(), self._resize_start_size.width() + delta.x())
             new_h = max(self.minimumHeight(), self._resize_start_size.height() + delta.y())
             self.resize(new_w, new_h)
+            self._position_result_panel()
             event.accept()
         elif self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
             self.move(event.globalPosition().toPoint() - self._drag_offset)
+            self._position_result_panel()
             event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -376,5 +589,6 @@ class LiveTranslateFrame(QWidget):
         self._resizing = False
         if moved_or_resized:
             self._last_thumb = None
+            self._last_ocr_text = ""
             QTimer.singleShot(150, self._tick)
         super().mouseReleaseEvent(event)
