@@ -53,6 +53,12 @@ class ChatMessage:
     timestamp: str = ""
     translated_body: str = ""
     translated_reply: str = ""
+    # Exact pixel geometry in original capture coordinates for In-Place AR overlay
+    # (excludes colored sender header and standalone timestamps so native usernames stay visible!)
+    body_rect: tuple[float, float, float, float] | None = None
+    reply_rect: tuple[float, float, float, float] | None = None
+    body_bg_rgb: tuple[int, int, int] = (24, 37, 51)
+    body_fg_rgb: tuple[int, int, int] = (248, 250, 252)
 
 
 @dataclass
@@ -428,6 +434,7 @@ def parse_chat_layout(boxes: Sequence[OcrBox]) -> list[ChatMessage]:
         sender_color = ""
         reply_to_sender = ""
         reply_preview = ""
+        reply_rect: tuple[float, float, float, float] | None = None
         body_rows = text_rows
 
         # Case A: Bubble starts with a colored sender header followed by >= 1 body row
@@ -440,6 +447,7 @@ def parse_chat_layout(boxes: Sequence[OcrBox]) -> list[ChatMessage]:
             if len(rest) >= 3 and rest[0].is_colored_sender:
                 reply_to_sender = rest[0].text
                 reply_preview = rest[1].text
+                reply_rect = (rest[1].x0, rest[1].y0, rest[1].x1, rest[1].y1)
                 body_rows = rest[2:]
             else:
                 body_rows = rest
@@ -450,8 +458,21 @@ def parse_chat_layout(boxes: Sequence[OcrBox]) -> list[ChatMessage]:
             body = sender
             sender = ""
             sender_color = ""
+            body_rows = text_rows
 
         if body:
+            bx0 = min(r.x0 for r in body_rows)
+            by0 = min(r.y0 for r in body_rows)
+            bx1 = max(r.x1 for r in body_rows)
+            by1 = max(r.y1 for r in body_rows)
+            bg_rgb = (
+                int(median([r.bg_rgb[0] for r in body_rows])),
+                int(median([r.bg_rgb[1] for r in body_rows])),
+                int(median([r.bg_rgb[2] for r in body_rows])),
+            )
+            lum = 0.299 * bg_rgb[0] + 0.587 * bg_rgb[1] + 0.114 * bg_rgb[2]
+            fg_rgb = (15, 23, 42) if lum > 142 else (248, 250, 252)
+
             messages.append(
                 ChatMessage(
                     sender=sender,
@@ -460,6 +481,10 @@ def parse_chat_layout(boxes: Sequence[OcrBox]) -> list[ChatMessage]:
                     reply_preview=reply_preview,
                     body=body,
                     timestamp=ts,
+                    body_rect=(bx0, by0, bx1, by1),
+                    reply_rect=reply_rect,
+                    body_bg_rgb=bg_rgb,
+                    body_fg_rgb=fg_rgb,
                 )
             )
 

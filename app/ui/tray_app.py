@@ -295,7 +295,7 @@ class SnapTranslateController(QObject):
                     blocks_to_render: list[RenderedBlock] = []
                     engine_label = ocr_res.engine
 
-                    if mode == "instant" and ocr_res.is_chat:
+                    if ocr_res.is_chat and mode in ("instant", "inplace"):
                         chat_msgs, detected_src, _prov = self._translator.translate_chat_messages(
                             ocr_res.chat_messages,
                             target_lang=target_lang,
@@ -309,6 +309,35 @@ class SnapTranslateController(QObject):
                         final_tgt = target_lang
                         flipped = False
                         engine_label = f"Chat ({len(chat_msgs)}) · {ocr_res.engine}"
+                        for msg in chat_msgs:
+                            if msg.reply_rect and msg.translated_reply:
+                                rx0, ry0, rx1, ry1 = msg.reply_rect
+                                blocks_to_render.append(
+                                    RenderedBlock(
+                                        rel_x=rx0 * sx,
+                                        rel_y=ry0 * sy,
+                                        rel_w=max(20.0, (rx1 - rx0) * sx),
+                                        rel_h=max(14.0, (ry1 - ry0) * sy),
+                                        translated=msg.translated_reply,
+                                        original=msg.reply_preview,
+                                        bg_rgb=msg.body_bg_rgb,
+                                        fg_rgb=msg.body_fg_rgb,
+                                    )
+                                )
+                            if msg.body_rect and msg.translated_body:
+                                bx0, by0, bx1, by1 = msg.body_rect
+                                blocks_to_render.append(
+                                    RenderedBlock(
+                                        rel_x=bx0 * sx,
+                                        rel_y=by0 * sy,
+                                        rel_w=max(24.0, (bx1 - bx0) * sx),
+                                        rel_h=max(16.0, (by1 - by0) * sy),
+                                        translated=msg.translated_body,
+                                        original=msg.body,
+                                        bg_rgb=msg.body_bg_rgb,
+                                        fg_rgb=msg.body_fg_rgb,
+                                    )
+                                )
                     elif ocr_res.blocks and len(ocr_res.blocks) <= 18:
                         def tr_block(blk):
                             res = self._translator.translate(

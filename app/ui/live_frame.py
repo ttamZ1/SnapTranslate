@@ -70,6 +70,8 @@ class LiveOverlayPill:
     translated: str
     bg_rgb: tuple[int, int, int]
     fg_rgb: tuple[int, int, int]
+    is_chat_body: bool = False
+    is_reply: bool = False
 
 
 class _LiveInPlaceLayer(QWidget):
@@ -102,19 +104,19 @@ class _LiveInPlaceLayer(QWidget):
             self.update()
 
     @staticmethod
-    def _fit_font(text: str, box_w: float, box_h: float) -> QFont:
-        max_pt = max(9, min(18, int(box_h * 0.56)))
+    def _fit_font(text: str, box_w: float, box_h: float, prefer_single_line: bool = False) -> QFont:
+        max_pt = max(9, min(14 if prefer_single_line else 18, int(box_h * 0.62)))
         for pt in range(max_pt, 7, -1):
-            font = QFont("Segoe UI", pt, QFont.Weight.DemiBold)
+            font = QFont("Segoe UI", pt, QFont.Weight.Normal if prefer_single_line else QFont.Weight.DemiBold)
             fm = QFontMetrics(font)
             bound = fm.boundingRect(
-                QRect(0, 0, max(36, int(box_w - 10)), 2000),
+                QRect(0, 0, max(44, int(box_w - 10)), 2000),
                 Qt.TextFlag.TextWordWrap,
                 text,
             )
-            if bound.height() <= box_h + 8:
+            if bound.height() <= box_h + (4 if prefer_single_line else 8):
                 return font
-        return QFont("Segoe UI", 8, QFont.Weight.DemiBold)
+        return QFont("Segoe UI", 8, QFont.Weight.Normal if prefer_single_line else QFont.Weight.DemiBold)
 
     def paintEvent(self, _event) -> None:
         if not self._pills:
@@ -129,23 +131,41 @@ class _LiveInPlaceLayer(QWidget):
 
         for pill in self._pills:
             bx = max(2.0, pill.x - 4.0)
-            by = max(2.0, pill.y - 2.0)
-            bw = max(54.0, min(max_w - bx - 2.0, pill.w + 14.0))
-            bh = max(22.0, pill.h + 6.0)
+            by = max(1.0, pill.y - 2.0)
+            avail_w = max(60.0, max_w - bx - 6.0)
+            bh = max(20.0, pill.h + 5.0)
 
-            font = self._fit_font(pill.translated, bw, bh)
-            painter.setFont(font)
-            fm = QFontMetrics(font)
-            needed = fm.boundingRect(
-                QRect(0, 0, max(40, int(bw - 10)), 2000),
-                Qt.TextFlag.TextWordWrap,
-                pill.translated,
-            )
+            if pill.is_chat_body or pill.is_reply:
+                # For Telegram/Discord/Slack chat bodies: expand horizontally across the bubble row
+                # first so Vietnamese fits cleanly without vertically spilling onto the next username!
+                base_pt = 9 if pill.is_reply else max(9, min(11, int(pill.h * 0.56)))
+                probe_font = QFont("Segoe UI", base_pt, QFont.Weight.Normal)
+                probe_fm = QFontMetrics(probe_font)
+                single_w = float(probe_fm.horizontalAdvance(pill.translated) + 16)
+                target_w = min(avail_w, max(pill.w + 10.0, single_w))
+                font = self._fit_font(pill.translated, target_w, bh, prefer_single_line=True)
+                painter.setFont(font)
+                fm = QFontMetrics(font)
+                needed = fm.boundingRect(
+                    QRect(0, 0, max(44, int(target_w - 10)), 2000),
+                    Qt.TextFlag.TextWordWrap,
+                    pill.translated,
+                )
+                draw_w = min(avail_w, max(pill.w + 10.0, float(needed.width() + 14)))
+                draw_h = max(bh, float(needed.height() + 6))
+            else:
+                bw = max(54.0, min(avail_w, pill.w + 14.0))
+                font = self._fit_font(pill.translated, bw, bh, prefer_single_line=False)
+                painter.setFont(font)
+                fm = QFontMetrics(font)
+                needed = fm.boundingRect(
+                    QRect(0, 0, max(40, int(bw - 10)), 2000),
+                    Qt.TextFlag.TextWordWrap,
+                    pill.translated,
+                )
+                draw_w = max(bw, min(avail_w, float(needed.width() + 14)))
+                draw_h = max(bh, float(needed.height() + 8))
 
-            draw_w = max(bw, min(max_w - bx - 2.0, float(needed.width() + 14)))
-            draw_h = max(bh, float(needed.height() + 8))
-
-            # Gently nudge downward if overlapping an immediately preceding pill
             rect = QRectF(bx, by, draw_w, draw_h)
             for prev in placed_rects:
                 if rect.intersects(prev) and abs(rect.left() - prev.left()) < max(rect.width(), prev.width()) * 0.8:
@@ -160,13 +180,23 @@ class _LiveInPlaceLayer(QWidget):
 
             r, g, b = pill.bg_rgb
             fr, fg, fb = pill.fg_rgb
-            painter.setBrush(QColor(r, g, b, 246))
-            painter.setPen(QPen(QColor(56, 189, 248, 95), 1.0))
-            painter.drawRoundedRect(rect, 6.0, 6.0)
+            if pill.is_chat_body or pill.is_reply:
+                # Blend seamlessly into native chat bubble while keeping native colored username above untouched
+                painter.setBrush(QColor(r, g, b, 252))
+                painter.setPen(QPen(QColor(56, 189, 248, 52), 0.9))
+                painter.drawRoundedRect(rect, 5.0, 5.0)
+                if pill.is_reply:
+                    painter.setPen(QColor(180, 196, 214))
+                else:
+                    painter.setPen(QColor(fr, fg, fb))
+            else:
+                painter.setBrush(QColor(r, g, b, 246))
+                painter.setPen(QPen(QColor(56, 189, 248, 95), 1.0))
+                painter.drawRoundedRect(rect, 6.0, 6.0)
+                painter.setPen(QColor(fr, fg, fb))
 
-            painter.setPen(QColor(fr, fg, fb))
             painter.drawText(
-                rect.adjusted(6.0, 2.0, -6.0, -2.0),
+                rect.adjusted(5.0, 1.0, -5.0, -1.0),
                 Qt.AlignmentFlag.AlignLeft
                 | Qt.AlignmentFlag.AlignVCenter
                 | Qt.TextFlag.TextWordWrap,
@@ -696,6 +726,56 @@ class LiveTranslateFrame(QWidget):
                     if ratio >= 0.96:
                         return
                 self._last_ocr_text = text
+
+                if in_place and ocr_res.is_chat:
+                    # Chat-aware Live In-Place AR: leave native colored usernames & timestamps untouched
+                    # and replace ONLY each message body (and reply preview) in place!
+                    sx = vp_logical_w / max(1, img.width)
+                    sy = vp_logical_h / max(1, img.height)
+
+                    chat_msgs, detected_src, _provider = self._translator.translate_chat_messages(
+                        ocr_res.chat_messages,
+                        target_lang=target_lang,
+                        source_lang=source_lang,
+                        smart_auto_flip=smart_flip,
+                        secondary_lang=secondary_lang,
+                    )
+                    pills: list[LiveOverlayPill] = []
+                    for msg in chat_msgs:
+                        if msg.reply_rect and msg.translated_reply:
+                            rx0, ry0, rx1, ry1 = msg.reply_rect
+                            pills.append(
+                                LiveOverlayPill(
+                                    x=rx0 * sx,
+                                    y=ry0 * sy,
+                                    w=max(20.0, (rx1 - rx0) * sx),
+                                    h=max(14.0, (ry1 - ry0) * sy),
+                                    translated=msg.translated_reply,
+                                    bg_rgb=msg.body_bg_rgb,
+                                    fg_rgb=msg.body_fg_rgb,
+                                    is_chat_body=True,
+                                    is_reply=True,
+                                )
+                            )
+                        if msg.body_rect and msg.translated_body:
+                            bx0, by0, bx1, by1 = msg.body_rect
+                            pills.append(
+                                LiveOverlayPill(
+                                    x=bx0 * sx,
+                                    y=by0 * sy,
+                                    w=max(24.0, (bx1 - bx0) * sx),
+                                    h=max(16.0, (by1 - by0) * sy),
+                                    translated=msg.translated_body,
+                                    bg_rgb=msg.body_bg_rgb,
+                                    fg_rgb=msg.body_fg_rgb,
+                                    is_chat_body=True,
+                                )
+                            )
+
+                    plain_out = format_chat_plain(chat_msgs, translated=True)
+                    badge = f"{detected_src.upper()} → {target_lang.upper()} · Chat AR ({len(chat_msgs)})"
+                    self._translationReady.emit(plain_out, "", badge, "", pills)
+                    return
 
                 if in_place and ocr_res.blocks:
                     sx = vp_logical_w / max(1, img.width)

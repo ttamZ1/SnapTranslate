@@ -247,6 +247,9 @@ def test_chat_layout_and_translation() -> None:
     assert len(msgs) == 2 and msgs[0].sender == "Alice" and msgs[1].sender == "Bob"
     assert "edited" not in msgs[0].body.lower() and msgs[0].timestamp == "8:36 CH"
     assert msgs[1].body == "vt3是什么" and msgs[1].timestamp == "8:36 CH"
+    # Verify body_rect cleanly excludes the colored sender rows above (y0=10..28 and y0=76..94)
+    assert msgs[0].body_rect is not None and msgs[0].body_rect[1] >= 30
+    assert msgs[1].body_rect is not None and msgs[1].body_rect[1] >= 96
     tr = TranslatorService()
     try:
         translated_msgs, detected, _ = tr.translate_chat_messages(msgs, target_lang="vi")
