@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from app.capture import CaptureRegion
 from app.config import TARGET_LANGUAGES
+from app.i18n import t
 from app.ui.styles import DARK_GLASS_QSS
 
 
@@ -58,6 +59,7 @@ class ResultPopup(QWidget):
         self._translated_text = ""
         self._detected_source = "en"
         self._active_target = target_lang
+        self._ui_lang = target_lang
         self._last_region: CaptureRegion | None = None
         self._last_anchor_rect: QRect | None = None
         self._show_original = expand_original
@@ -109,11 +111,10 @@ class ResultPopup(QWidget):
         self._pin_btn.toggled.connect(self._on_pin_toggled)
         header.addWidget(self._pin_btn)
 
-        close_btn = QPushButton("✕")
-        close_btn.setObjectName("CloseBtn")
-        close_btn.setToolTip("Đóng (Esc)")
-        close_btn.clicked.connect(self.hide)
-        header.addWidget(close_btn)
+        self._close_btn = QPushButton("✕")
+        self._close_btn.setObjectName("CloseBtn")
+        self._close_btn.clicked.connect(self.hide)
+        header.addWidget(self._close_btn)
 
         layout.addLayout(header)
 
@@ -186,6 +187,26 @@ class ResultPopup(QWidget):
         self._fade_anim = QPropertyAnimation(self, b"windowOpacity", self)
         self._fade_anim.setDuration(110)
         self._fade_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.apply_language(target_lang)
+
+    def apply_language(self, lang: str) -> None:
+        self._ui_lang = lang
+        self._target_combo.setToolTip(t(lang, "target_tip"))
+        self._speak_btn.setToolTip(t(lang, "speak_trans_tip"))
+        self._pin_btn.setToolTip(t(lang, "pin_tip"))
+        self._close_btn.setToolTip(t(lang, "close_tip"))
+        self._speak_orig_btn.setText(t(lang, "speak_orig"))
+        self._copy_trans_btn.setText(t(lang, "copy_trans"))
+        self._copy_orig_btn.setText(t(lang, "copy_orig"))
+        self._inplace_btn.setText(t(lang, "btn_inplace"))
+        self._inplace_btn.setToolTip(t(lang, "btn_inplace_tip"))
+        self._live_btn.setText(t(lang, "btn_live"))
+        self._live_btn.setToolTip(t(lang, "btn_live_tip"))
+        self._toggle_orig_btn.setText(
+            t(lang, "hide_original")
+            if self._original_edit.isVisible()
+            else t(lang, "show_original")
+        )
 
     def _set_combo_by_code(self, code: str) -> None:
         self._target_combo.blockSignals(True)
@@ -204,9 +225,9 @@ class ResultPopup(QWidget):
         self._original_text = ""
         self._translated_text = ""
 
-        self._lang_badge.setText("✦ Đang nhận diện & dịch...")
+        self._lang_badge.setText(t(self._ui_lang, "detecting"))
         self._meta_label.setText("")
-        self._translated_edit.setPlainText("Đang đọc chữ và dịch tức thì...")
+        self._translated_edit.setPlainText(t(self._ui_lang, "loading_text"))
         self._original_edit.clear()
         self._toggle_orig_btn.setVisible(False)
         self._speak_orig_btn.setVisible(False)
@@ -250,7 +271,7 @@ class ResultPopup(QWidget):
         src_tag = self._detected_source.upper()
         tgt_tag = target_lang.upper()
         arrow = "⇄" if auto_flipped else "→"
-        suffix = " · Tự đảo" if auto_flipped else ""
+        suffix = f" · {t(self._ui_lang, 'auto_flipped')}" if auto_flipped else ""
         self._lang_badge.setText(f"{src_tag} {arrow} {tgt_tag}{suffix}")
         self._meta_label.setText(f"{ocr_engine} · {elapsed_ms}ms")
 
@@ -264,9 +285,9 @@ class ResultPopup(QWidget):
         self._speak_orig_btn.setVisible(has_orig)
         self._original_edit.setVisible(self._show_original and has_orig)
         self._toggle_orig_btn.setText(
-            "▾ Ẩn văn bản gốc (OCR)"
+            t(self._ui_lang, "hide_original")
             if self._original_edit.isVisible()
-            else "▸ Xem văn bản gốc (OCR)"
+            else t(self._ui_lang, "show_original")
         )
         self._copy_trans_btn.setEnabled(bool(translated_text))
         self._copy_orig_btn.setEnabled(has_orig)
@@ -327,7 +348,9 @@ class ResultPopup(QWidget):
         self._show_original = not self._original_edit.isVisible()
         self._original_edit.setVisible(self._show_original)
         self._toggle_orig_btn.setText(
-            "▾ Ẩn văn bản gốc (OCR)" if self._show_original else "▸ Xem văn bản gốc (OCR)"
+            t(self._ui_lang, "hide_original")
+            if self._show_original
+            else t(self._ui_lang, "show_original")
         )
         self.adjustSize()
 
@@ -337,24 +360,25 @@ class ResultPopup(QWidget):
     def _on_target_changed(self, _index: int) -> None:
         code = str(self._target_combo.currentData())
         self._active_target = code
+        self.apply_language(code)
         self.targetLanguageChanged.emit(code)
         if self._original_text:
-            self._lang_badge.setText("✦ Đang dịch lại...")
+            self._lang_badge.setText(t(self._ui_lang, "retranslating"))
             self.retranslateRequested.emit(self._original_text, code)
 
     def _copy_translation(self) -> None:
         if not self._translated_text:
             return
         QApplication.clipboard().setText(self._translated_text)
-        self._copy_trans_btn.setText("Đã copy ✓")
-        QTimer.singleShot(1400, lambda: self._copy_trans_btn.setText("Copy dịch"))
+        self._copy_trans_btn.setText(t(self._ui_lang, "copied"))
+        QTimer.singleShot(1400, lambda: self._copy_trans_btn.setText(t(self._ui_lang, "copy_trans")))
 
     def _copy_original(self) -> None:
         if not self._original_text:
             return
         QApplication.clipboard().setText(self._original_text)
-        self._copy_orig_btn.setText("Đã copy ✓")
-        QTimer.singleShot(1400, lambda: self._copy_orig_btn.setText("Copy gốc"))
+        self._copy_orig_btn.setText(t(self._ui_lang, "copied"))
+        QTimer.singleShot(1400, lambda: self._copy_orig_btn.setText(t(self._ui_lang, "copy_orig")))
 
     def _speak_translation(self) -> None:
         if self._translated_text:

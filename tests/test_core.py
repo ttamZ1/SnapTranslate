@@ -226,8 +226,18 @@ def test_hotkeys_and_ui_smoke() -> None:
         app.processEvents()
         assert live._viewport.size() == vp_before, "Viewport jumped in Side Panel mode!"
         live.stop_and_hide()
-        hist_dlg = HistoryDialog(hist, tts)
+        hist_dlg = HistoryDialog(hist, tts, ui_lang="en")
+        assert "History" in hist_dlg.windowTitle()
         settings = SettingsDialog(cfg, winocr_langs=["en-US"])
+        # Verify switching target language immediately updates Settings UI language
+        settings._select_data(settings._target_combo, "en")
+        assert "Settings" in settings.windowTitle()
+        settings._select_data(settings._target_combo, "ja")
+        assert "設定" in settings.windowTitle()
+        settings._select_data(settings._target_combo, "zh-CN")
+        assert "设置" in settings.windowTitle()
+        settings._select_data(settings._target_combo, "vi")
+        assert "Cài đặt" in settings.windowTitle()
         assert all(w is not None for w in (overlay, popup, inplace, live, hist_dlg, settings))
 
     translator.close()

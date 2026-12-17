@@ -1,6 +1,7 @@
 package com.ttamz1.snaptranslate
 
 import com.ttamz1.snaptranslate.core.TranslationClient
+import com.ttamz1.snaptranslate.model.UiStrings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -49,5 +50,14 @@ class TranslationClientTest {
     fun sameBaseLanguageMatchesRegions() {
         assertTrue(TranslationClient.sameBaseLang("zh-CN", "zh"))
         assertTrue(TranslationClient.sameBaseLang("en-US", "en"))
+    }
+
+    @Test
+    fun uiStringsSwitchWithTargetLanguage() {
+        assertTrue(UiStrings.of("en").btnStartBubble.contains("Start"))
+        assertTrue(UiStrings.of("vi").btnStartBubble.contains("Bật"))
+        assertTrue(UiStrings.of("zh-CN").btnStartBubble.contains("悬浮"))
+        assertTrue(UiStrings.of("ja").btnStartBubble.contains("翻訳"))
+        assertTrue(UiStrings.of("ko").btnStartBubble.contains("버블"))
     }
 }

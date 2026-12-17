@@ -51,6 +51,7 @@ from app.chat_parser import (
     format_chat_plain,
 )
 from app.config import AppConfig, TARGET_LANGUAGES
+from app.i18n import t
 from app.ocr import HybridOcrEngine
 from app.translator import TranslatorService
 from app.ui.styles import DARK_GLASS_QSS
@@ -244,7 +245,7 @@ class _LiveResultPanel(QWidget):
     copyRequested = Signal()
     closeRequested = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, ui_lang: str = "vi") -> None:
         super().__init__(
             None,
             Qt.WindowType.FramelessWindowHint
@@ -255,6 +256,7 @@ class _LiveResultPanel(QWidget):
         self.setStyleSheet(DARK_GLASS_QSS)
         self.setMinimumSize(280, 120)
 
+        self._ui_lang = ui_lang
         self._drag_offset: QPoint | None = None
         self._resizing = False
         self._resize_origin = QPoint()
@@ -277,21 +279,19 @@ class _LiveResultPanel(QWidget):
         hdr.setContentsMargins(2, 0, 2, 0)
         hdr.setSpacing(6)
 
-        self._title_badge = QLabel("✦ Bản dịch trực tiếp")
+        self._title_badge = QLabel()
         self._title_badge.setObjectName("LangBadge")
         hdr.addWidget(self._title_badge)
         hdr.addStretch(1)
 
-        self._copy_btn = QPushButton("Copy")
-        self._copy_btn.setToolTip("Copy bản dịch hiện tại")
+        self._copy_btn = QPushButton()
         self._copy_btn.clicked.connect(self.copyRequested.emit)
         hdr.addWidget(self._copy_btn)
 
-        close_btn = QPushButton("✕")
-        close_btn.setObjectName("CloseBtn")
-        close_btn.setToolTip("Đóng khung dịch trực tiếp (Esc)")
-        close_btn.clicked.connect(self.closeRequested.emit)
-        hdr.addWidget(close_btn)
+        self._close_btn = QPushButton("✕")
+        self._close_btn.setObjectName("CloseBtn")
+        self._close_btn.clicked.connect(self.closeRequested.emit)
+        hdr.addWidget(self._close_btn)
 
         layout.addWidget(self._header)
 
@@ -299,12 +299,11 @@ class _LiveResultPanel(QWidget):
         self._viewer.setObjectName("TranslatedView")
         self._viewer.setOpenLinks(False)
         self._viewer.setFrameShape(QFrame.Shape.NoFrame)
-        self._viewer.setPlainText("Đặt khung xanh lên vùng có chữ để dịch tự động...")
         layout.addWidget(self._viewer, 1)
 
         foot = QHBoxLayout()
         foot.setContentsMargins(2, 0, 0, 0)
-        self._hint_lbl = QLabel("Kéo thanh trên để di chuyển · Cuộn để xem thêm")
+        self._hint_lbl = QLabel()
         self._hint_lbl.setObjectName("MetaLabel")
         foot.addWidget(self._hint_lbl, 1)
 
@@ -313,6 +312,20 @@ class _LiveResultPanel(QWidget):
         self._grip.setStyleSheet("color: #64748B; font-size: 13px;")
         foot.addWidget(self._grip)
         layout.addLayout(foot)
+
+        self.apply_language(ui_lang)
+        self._viewer.setPlainText(t(ui_lang, "live_panel_wait"))
+
+    def apply_language(self, lang: str) -> None:
+        self._ui_lang = lang
+        self._title_badge.setText(t(lang, "live_panel_title"))
+        self._copy_btn.setText(t(lang, "btn_copy"))
+        self._copy_btn.setToolTip(t(lang, "live_copy_tip"))
+        self._close_btn.setToolTip(t(lang, "live_close_tip"))
+        self._hint_lbl.setText(t(lang, "live_panel_hint"))
+
+    def set_copy_feedback(self, copied: bool) -> None:
+        self._copy_btn.setText(t(self._ui_lang, "copied") if copied else t(self._ui_lang, "btn_copy"))
 
     def set_content(self, badge: str, plain_text: str, rich_html: str = "") -> None:
         if badge:
@@ -325,9 +338,6 @@ class _LiveResultPanel(QWidget):
             self._viewer.setPlainText(plain_text)
         if was_at_bottom:
             sb.setValue(sb.maximum())
-
-    def set_copy_feedback(self, copied: bool) -> None:
-        self._copy_btn.setText("Đã copy ✓" if copied else "Copy")
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Escape:
@@ -371,6 +381,7 @@ class _LiveResultPanel(QWidget):
 class LiveTranslateFrame(QWidget):
     """Locked transparent capture frame supporting Live In-Place AR Overlay & Docked Side Panel."""
 
+    targetLanguageChanged = Signal(str)
     _translationReady = Signal(str, str, str, str, object)  # (plain, html, badge, error, pills)
     _clearStalePills = Signal()
 
@@ -457,11 +468,10 @@ class LiveTranslateFrame(QWidget):
         self._pause_btn.clicked.connect(self._toggle_pause)
         tb.addWidget(self._pause_btn)
 
-        close_btn = QPushButton("✕")
-        close_btn.setObjectName("CloseBtn")
-        close_btn.setToolTip("Đóng khung dịch trực tiếp (Esc)")
-        close_btn.clicked.connect(self.stop_and_hide)
-        tb.addWidget(close_btn)
+        self._close_btn = QPushButton("✕")
+        self._close_btn.setObjectName("CloseBtn")
+        self._close_btn.clicked.connect(self.stop_and_hide)
+        tb.addWidget(self._close_btn)
 
         root.addWidget(self._toolbar)
 
@@ -473,7 +483,7 @@ class LiveTranslateFrame(QWidget):
         self._ar_layer = _LiveInPlaceLayer()
 
         # Companion scrollable result panel (used when Dịch đè is OFF)
-        self._result_panel = _LiveResultPanel()
+        self._result_panel = _LiveResultPanel(ui_lang=config.target_lang)
         self._result_panel.copyRequested.connect(self._copy_current)
         self._result_panel.closeRequested.connect(self.stop_and_hide)
 
@@ -482,6 +492,22 @@ class LiveTranslateFrame(QWidget):
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
+        self.apply_language(config.target_lang)
+
+    def apply_language(self, lang: str) -> None:
+        self._target_combo.blockSignals(True)
+        idx = self._target_combo.findData(lang)
+        if idx >= 0:
+            self._target_combo.setCurrentIndex(idx)
+        self._target_combo.blockSignals(False)
+
+        self._inplace_btn.setText(t(lang, "live_ar_btn"))
+        self._inplace_btn.setToolTip(t(lang, "live_ar_tip"))
+        self._copy_btn.setToolTip(t(lang, "live_copy_tip"))
+        self._pause_btn.setToolTip(t(lang, "live_pause_tip"))
+        self._close_btn.setToolTip(t(lang, "live_close_tip"))
+        self._badge.setText(t(lang, "live_ar_badge") if self._in_place_mode else t(lang, "live_panel_badge"))
+        self._result_panel.apply_language(lang)
 
     def _ensure_capture_excluded(self) -> None:
         if not self._excluded_from_capture:
@@ -518,7 +544,8 @@ class LiveTranslateFrame(QWidget):
         self._ar_layer.setWindowOpacity(self._config.live_opacity)
         self._result_panel.setWindowOpacity(self._config.live_opacity)
         self._result_panel.set_content(
-            "✦ Đang quét...", "Đang đọc chữ và dịch tự động trong khung xanh..."
+            t(self._config.target_lang, "live_scanning"),
+            t(self._config.target_lang, "live_panel_wait"),
         )
 
         self.show()
@@ -607,7 +634,11 @@ class LiveTranslateFrame(QWidget):
         self._last_ocr_text = ""
         self._ar_layer.clear_pills()
         self._sync_companion_windows(force_dock=True)
-        self._badge.setText("Dịch đè AR" if checked else "Bảng cạnh")
+        self._badge.setText(
+            t(self._config.target_lang, "live_ar_badge")
+            if checked
+            else t(self._config.target_lang, "live_panel_badge")
+        )
         QTimer.singleShot(80, self._tick)
 
     def _toggle_pause(self) -> None:
@@ -624,8 +655,11 @@ class LiveTranslateFrame(QWidget):
             self._tick()
 
     def _on_lang_changed(self, _idx: int) -> None:
-        self._config.target_lang = str(self._target_combo.currentData())
+        new_lang = str(self._target_combo.currentData())
+        self._config.target_lang = new_lang
         self._config.save()
+        self.apply_language(new_lang)
+        self.targetLanguageChanged.emit(new_lang)
         self._last_thumb = None
         self._last_ocr_text = ""
         self._ar_layer.clear_pills()
@@ -635,7 +669,7 @@ class LiveTranslateFrame(QWidget):
         if self._last_translated:
             QApplication.clipboard().setText(self._last_translated)
             prev_badge = self._badge.text()
-            self._badge.setText("Đã copy ✓")
+            self._badge.setText(t(self._config.target_lang, "copied"))
             self._result_panel.set_copy_feedback(True)
             QTimer.singleShot(1200, lambda: self._badge.setText(prev_badge))
             QTimer.singleShot(1200, lambda: self._result_panel.set_copy_feedback(False))
@@ -691,8 +725,8 @@ class LiveTranslateFrame(QWidget):
                     self._translationReady.emit(
                         "",
                         "",
-                        "Vùng đen / bảo vệ",
-                        "Không đọc được nội dung (vùng đen hoặc ứng dụng bật bảo vệ chống chụp).",
+                        t(target_lang, "live_protected_badge"),
+                        t(target_lang, "live_protected_body"),
                         [],
                     )
                     return
@@ -855,7 +889,7 @@ class LiveTranslateFrame(QWidget):
                     badge = f"{tr.detected_source.upper()} {arrow} {tr.target_lang.upper()} · {ocr_res.engine}"
                     self._translationReady.emit(tr.translated_text, "", badge, "", [])
             except Exception as exc:
-                self._translationReady.emit("", "", "Lỗi kết nối", str(exc), [])
+                self._translationReady.emit("", "", t(target_lang, "err_network"), str(exc), [])
             finally:
                 self._busy = False
 

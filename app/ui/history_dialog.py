@@ -1,4 +1,4 @@
-"""Local searchable translation history dialog."""
+"""Local searchable translation history dialog (auto-localized to target language)."""
 
 from __future__ import annotations
 
@@ -19,16 +19,22 @@ from PySide6.QtWidgets import (
 )
 
 from app.history import TranslationHistory
+from app.i18n import t
 from app.tts import TtsSpeaker
 from app.ui.styles import DARK_GLASS_QSS
 
 
 class HistoryDialog(QDialog):
     def __init__(
-        self, history: TranslationHistory, tts: TtsSpeaker, parent=None
+        self,
+        history: TranslationHistory,
+        tts: TtsSpeaker,
+        ui_lang: str = "vi",
+        parent=None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Lịch sử dịch — SnapTranslate")
+        self._ui_lang = ui_lang
+        self.setWindowTitle(t(ui_lang, "history_title"))
         self.setStyleSheet(DARK_GLASS_QSS)
         self.resize(560, 520)
         self._history = history
@@ -39,18 +45,18 @@ class HistoryDialog(QDialog):
         root.setSpacing(10)
 
         top = QHBoxLayout()
-        title = QLabel("📜 Lịch sử dịch cục bộ")
+        title = QLabel(t(ui_lang, "history_heading"))
         title.setStyleSheet("font-size: 16px; font-weight: 700; color: #F8FAFC;")
         top.addWidget(title)
         top.addStretch(1)
 
-        clear_btn = QPushButton("Xóa tất cả")
+        clear_btn = QPushButton(t(ui_lang, "btn_clear_all"))
         clear_btn.clicked.connect(self._clear_all)
         top.addWidget(clear_btn)
         root.addLayout(top)
 
         self._search_input = QLineEdit()
-        self._search_input.setPlaceholderText("Tìm kiếm trong văn bản gốc hoặc bản dịch...")
+        self._search_input.setPlaceholderText(t(ui_lang, "history_search"))
         self._search_input.textChanged.connect(self._reload)
         root.addWidget(self._search_input)
 
@@ -80,12 +86,15 @@ class HistoryDialog(QDialog):
 
         entries = self._history.search(self._search_input.text(), limit=80)
         if not entries:
-            empty = QLabel("Chưa có mục dịch nào.")
+            empty = QLabel(t(self._ui_lang, "history_empty"))
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty.setStyleSheet("color: #64748B; padding: 36px; font-size: 13px;")
             self._list_layout.addWidget(empty)
             self._list_layout.addStretch(1)
             return
+
+        copy_txt = t(self._ui_lang, "btn_copy")
+        speak_tip = t(self._ui_lang, "speak_trans_tip")
 
         for entry in entries:
             card = QFrame()
@@ -110,15 +119,15 @@ class HistoryDialog(QDialog):
 
             speak_btn = QPushButton("🔊")
             speak_btn.setObjectName("IconBtn")
-            speak_btn.setToolTip("Nghe bản dịch")
+            speak_btn.setToolTip(speak_tip)
             speak_btn.clicked.connect(
-                lambda _=False, t=entry.translated_text, l=entry.target_lang: self._tts.speak(t, l)
+                lambda _=False, txt=entry.translated_text, l=entry.target_lang: self._tts.speak(txt, l)
             )
             hdr.addWidget(speak_btn)
 
-            copy_btn = QPushButton("Copy")
+            copy_btn = QPushButton(copy_txt)
             copy_btn.clicked.connect(
-                lambda _=False, t=entry.translated_text: QApplication.clipboard().setText(t)
+                lambda _=False, txt=entry.translated_text: QApplication.clipboard().setText(txt)
             )
             hdr.addWidget(copy_btn)
             cl.addLayout(hdr)

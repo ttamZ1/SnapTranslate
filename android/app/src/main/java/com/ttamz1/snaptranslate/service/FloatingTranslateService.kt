@@ -34,6 +34,7 @@ import com.ttamz1.snaptranslate.core.OcrProcessor
 import com.ttamz1.snaptranslate.core.ScreenRegionCapturer
 import com.ttamz1.snaptranslate.core.TranslationClient
 import com.ttamz1.snaptranslate.model.AppPrefs
+import com.ttamz1.snaptranslate.model.UiStrings
 import com.ttamz1.snaptranslate.overlay.InPlaceOverlayView
 import com.ttamz1.snaptranslate.overlay.InPlaceTranslatedBlock
 import com.ttamz1.snaptranslate.overlay.RegionSelectOverlayView
@@ -261,8 +262,10 @@ class FloatingTranslateService : Service() {
         removeOverlay(selectOverlay).also { selectOverlay = null }
         bubbleView?.visibility = View.INVISIBLE
 
+        val ui = UiStrings.of(prefs.targetLang)
         val selector = RegionSelectOverlayView(
             context = this,
+            hintText = ui.regionHint,
             onRegionSelected = { rect ->
                 removeOverlay(selectOverlay).also { selectOverlay = null }
                 processSelectedRegion(rect)
@@ -301,13 +304,14 @@ class FloatingTranslateService : Service() {
             }
 
             try {
+                val ui = UiStrings.of(prefs.targetLang)
                 if (OcrProcessor.isSolidBlackFrame(bitmap)) {
                     showResultCard(
                         anchor = region,
-                        badge = "Vùng được bảo vệ",
-                        translated = "Không đọc được nội dung (vùng đen).\nỨng dụng này có thể đang bật cờ bảo vệ chống chụp (FLAG_SECURE / DRM).",
+                        badge = ui.protectedTitle,
+                        translated = ui.protectedBody,
                         original = "",
-                        detectedLang = "vi",
+                        detectedLang = prefs.targetLang,
                         targetLang = prefs.targetLang,
                         meta = "",
                         canInPlace = false
@@ -322,10 +326,10 @@ class FloatingTranslateService : Service() {
                 if (ocrOutput.fullText.isBlank()) {
                     showResultCard(
                         anchor = region,
-                        badge = "Không thấy chữ",
-                        translated = "Không nhận diện được chữ trong vùng vừa khoanh. Hãy thử khoanh rộng hơn hoặc đổi Bộ OCR (Trung/Nhật/Hàn) trong app.",
+                        badge = ui.noTextTitle,
+                        translated = ui.noTextBody,
                         original = "",
-                        detectedLang = "vi",
+                        detectedLang = prefs.targetLang,
                         targetLang = prefs.targetLang,
                         meta = ocrOutput.engineLabel,
                         canInPlace = false
@@ -398,7 +402,7 @@ class FloatingTranslateService : Service() {
                 } else {
                     val arrow = if (flipped) "⇄" else "→"
                     val badge = "${detectedSrc.uppercase()} $arrow ${finalTarget.uppercase()}" +
-                        if (flipped) " · Tự đảo" else ""
+                        if (flipped) " · ${ui.autoFlipTag}" else ""
                     showResultCard(
                         anchor = region,
                         badge = badge,
@@ -433,7 +437,8 @@ class FloatingTranslateService : Service() {
         removeOverlay(resultCardView).also { resultCardView = null }
         removeOverlay(inPlaceOverlay).also { inPlaceOverlay = null }
 
-        val view = InPlaceOverlayView(this, blocks) {
+        val ui = UiStrings.of(prefs.targetLang)
+        val view = InPlaceOverlayView(this, blocks, ui.inPlaceHint) {
             removeOverlay(inPlaceOverlay).also { inPlaceOverlay = null }
         }
         inPlaceOverlay = view
@@ -463,9 +468,13 @@ class FloatingTranslateService : Service() {
         val btnClose = card.findViewById<TextView>(R.id.btnCloseCard)
         val tvMeta = card.findViewById<TextView>(R.id.tvMeta)
 
+        val ui = UiStrings.of(prefs.targetLang)
         tvBadge.text = badge
         tvTranslated.text = translated
         tvMeta.text = meta
+        btnCopy.text = ui.btnCopy
+        btnInPlace.text = ui.btnInPlace
+        tvToggleOriginal.text = ui.showOriginal
 
         if (original.isBlank()) {
             tvToggleOriginal.visibility = View.GONE
@@ -475,15 +484,15 @@ class FloatingTranslateService : Service() {
             tvToggleOriginal.setOnClickListener {
                 val show = tvOriginal.visibility != View.VISIBLE
                 tvOriginal.visibility = if (show) View.VISIBLE else View.GONE
-                tvToggleOriginal.text = if (show) "▾ Ẩn văn bản gốc" else "▸ Xem văn bản gốc"
+                tvToggleOriginal.text = if (show) ui.hideOriginal else ui.showOriginal
             }
         }
 
         btnCopy.setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("SnapTranslate", translated))
-            btnCopy.text = "Đã copy ✓"
-            mainHandler.postDelayed({ btnCopy.text = "Copy dịch" }, 1200)
+            btnCopy.text = ui.btnCopied
+            mainHandler.postDelayed({ btnCopy.text = ui.btnCopy }, 1200)
         }
 
         btnSpeak.setOnClickListener {

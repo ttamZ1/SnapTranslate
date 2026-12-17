@@ -32,6 +32,7 @@ from app.capture import (
     get_physical_cursor_pos,
     get_virtual_desktop_bounds,
 )
+from app.i18n import t
 
 
 def _pil_to_qpixmap(img: Image.Image) -> QPixmap:
@@ -48,14 +49,15 @@ class SnipOverlay(QWidget):
     regionSelected = Signal(object, QRect, object)
     cancelled = Signal()
 
-    def __init__(self, mode_hint: str = "Kéo để khoanh vùng dịch") -> None:
+    def __init__(self, mode_hint: str = "", ui_lang: str = "vi") -> None:
         super().__init__(
             None,
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool,
         )
-        self._mode_hint = mode_hint
+        self._ui_lang = ui_lang
+        self._mode_hint = mode_hint or t(ui_lang, "hint_instant")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
         self.setCursor(Qt.CursorShape.CrossCursor)
@@ -74,6 +76,9 @@ class SnipOverlay(QWidget):
         self._fade_anim = QPropertyAnimation(self, b"windowOpacity", self)
         self._fade_anim.setDuration(85)
         self._fade_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+    def set_ui_language(self, lang: str) -> None:
+        self._ui_lang = lang
 
     def start_selection(
         self, mode_hint: str | None = None, freeze_immediately: bool = False
@@ -237,8 +242,12 @@ class SnipOverlay(QWidget):
             self.mapFromGlobal(primary.topLeft()),
             primary.size(),
         )
-        freeze_tag = "❄ Đang đóng băng (Space mở)" if self._frozen_pixmap else "Space: Đóng băng"
-        pill_text = f"✦ {self._mode_hint}  ·  {freeze_tag}  ·  Esc: Hủy"
+        freeze_tag = (
+            t(self._ui_lang, "hud_freeze_on")
+            if self._frozen_pixmap
+            else t(self._ui_lang, "hud_freeze_off")
+        )
+        pill_text = f"✦ {self._mode_hint}  ·  {freeze_tag}  ·  {t(self._ui_lang, 'hud_esc')}"
         hud_font = QFont("Segoe UI", 10, QFont.Weight.DemiBold)
         painter.setFont(hud_font)
         fm = painter.fontMetrics()

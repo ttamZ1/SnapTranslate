@@ -8,6 +8,7 @@ from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, QRectF, Qt, 
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeyEvent, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QWidget
 
+from app.i18n import t
 from app.ui.styles import DARK_GLASS_QSS
 
 
@@ -30,7 +31,7 @@ class InPlaceOverlay(QWidget):
 
     switchToCardRequested = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, ui_lang: str = "vi") -> None:
         super().__init__(
             None,
             Qt.WindowType.FramelessWindowHint
@@ -40,6 +41,7 @@ class InPlaceOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setStyleSheet(DARK_GLASS_QSS)
 
+        self._ui_lang = ui_lang
         self._blocks: list[RenderedBlock] = []
         self._all_translated = ""
         self._toolbar_h = 34
@@ -55,24 +57,32 @@ class InPlaceOverlay(QWidget):
         bar_layout.setContentsMargins(6, 3, 6, 3)
         bar_layout.setSpacing(6)
 
-        self._copy_btn = QPushButton("Copy tất cả")
+        self._copy_btn = QPushButton()
         self._copy_btn.setObjectName("PrimaryBtn")
         self._copy_btn.clicked.connect(self._copy_all)
         bar_layout.addWidget(self._copy_btn)
 
-        card_btn = QPushButton("Xem thẻ")
-        card_btn.clicked.connect(self._to_card)
-        bar_layout.addWidget(card_btn)
+        self._card_btn = QPushButton()
+        self._card_btn.clicked.connect(self._to_card)
+        bar_layout.addWidget(self._card_btn)
 
-        close_btn = QPushButton("✕")
-        close_btn.setObjectName("CloseBtn")
-        close_btn.setToolTip("Đóng (Esc)")
-        close_btn.clicked.connect(self.hide)
-        bar_layout.addWidget(close_btn)
+        self._close_btn = QPushButton("✕")
+        self._close_btn.setObjectName("CloseBtn")
+        self._close_btn.clicked.connect(self.hide)
+        bar_layout.addWidget(self._close_btn)
+
+        self.apply_language(ui_lang)
 
         self._fade = QPropertyAnimation(self, b"windowOpacity", self)
         self._fade.setDuration(110)
         self._fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+    def apply_language(self, lang: str) -> None:
+        self._ui_lang = lang
+        self._copy_btn.setText(t(lang, "copy_all"))
+        self._card_btn.setText(t(lang, "view_card"))
+        self._close_btn.setToolTip(t(lang, "close_tip"))
+        self._bar.adjustSize()
 
     def show_blocks(
         self,
@@ -107,8 +117,8 @@ class InPlaceOverlay(QWidget):
     def _copy_all(self) -> None:
         if self._all_translated:
             QApplication.clipboard().setText(self._all_translated)
-            self._copy_btn.setText("Đã copy ✓")
-            QTimer.singleShot(1200, lambda: self._copy_btn.setText("Copy tất cả"))
+            self._copy_btn.setText(t(self._ui_lang, "copied"))
+            QTimer.singleShot(1200, lambda: self._copy_btn.setText(t(self._ui_lang, "copy_all")))
 
     def _to_card(self) -> None:
         self.hide()

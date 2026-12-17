@@ -55,7 +55,7 @@ flowchart LR
 - **Press `Space` while snipping:** Instantly freeze/unfreeze moving video subtitles or tooltips purely in RAM.
 - **Chat Conversation Parser:** Automatically recognizes Telegram, Discord, and Slack chats—preserving colored usernames, reply quotes, and timestamps while filtering left-gutter avatar initials and `edited` tags.
 - **Hybrid Offline OCR + Dark-Mode Boost:** Combines **RapidOCR (PaddleOCR ONNX)** and **Windows WinRT OCR** (~30ms) with automatic contrast enhancement / inversion for dark subtitles and terminals.
-- **Built-in TTS (`🔊`), Searchable SQLite History (`📜`), Smart Auto-Flip, Auto-Fallback Hotkeys, and 1-Click Windows Startup.**
+- **Built-in TTS (`🔊`), Searchable SQLite History (`📜`), Smart Auto-Flip, Auto-Synced App UI Language (switches entire interface automatically when you change your primary target language), Auto-Fallback Hotkeys, and 1-Click Windows Startup.**
 
 ### Installation & Usage (Windows 10/11)
 Requirements: **Windows 10/11** and **Python 3.10+**.

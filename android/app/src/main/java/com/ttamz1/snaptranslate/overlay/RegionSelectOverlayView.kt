@@ -19,6 +19,7 @@ import kotlin.math.min
  */
 class RegionSelectOverlayView(
     context: Context,
+    private val hintText: String,
     private val onRegionSelected: (Rect) -> Unit,
     private val onCancelled: () -> Unit
 ) : View(context) {
@@ -191,7 +192,7 @@ class RegionSelectOverlayView(
         canvas.restoreToCount(layer)
 
         // Top HUD hint pill
-        val hint = "✦ Kéo khoanh vùng dịch · Chạm nhẹ để hủy"
+        val hint = hintText
         val pillW = hudTextPaint.measureText(hint) + 34f * density
         val pillH = 38f * density
         val px = (width - pillW) / 2f

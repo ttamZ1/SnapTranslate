@@ -16,6 +16,7 @@ from app.chat_parser import format_chat_html, format_chat_plain
 from app.config import AppConfig
 from app.history import TranslationHistory
 from app.hotkeys import GlobalHotkeyManager
+from app.i18n import t
 from app.ocr import HybridOcrEngine
 from app.translator import TranslatorService
 from app.tts import TtsSpeaker
@@ -70,23 +71,24 @@ class SnapTranslateController(QObject):
         self._last_rendered_blocks: list[RenderedBlock] = []
         self._last_full_translated = ""
 
-        self._overlay = SnipOverlay()
+        self._overlay = SnipOverlay(ui_lang=self._config.target_lang)
         self._overlay.regionSelected.connect(self._on_region_selected)
 
         self._popup = ResultPopup(
             target_lang=self._config.target_lang,
             expand_original=self._config.show_original_expanded,
         )
-        self._popup.targetLanguageChanged.connect(self._on_popup_lang_changed)
+        self._popup.targetLanguageChanged.connect(self._on_target_lang_changed)
         self._popup.retranslateRequested.connect(self._on_retranslate)
         self._popup.promoteToLiveRequested.connect(self._open_live_at_rect)
         self._popup.showInPlaceRequested.connect(self._show_cached_inplace)
         self._popup.speakRequested.connect(self._tts.speak)
 
-        self._inplace = InPlaceOverlay()
+        self._inplace = InPlaceOverlay(ui_lang=self._config.target_lang)
         self._inplace.switchToCardRequested.connect(self._popup.show)
 
         self._live_frame = LiveTranslateFrame(self._config, self._ocr, self._translator)
+        self._live_frame.targetLanguageChanged.connect(self._on_target_lang_changed)
 
         self._snipDone.connect(self._handle_snip_done)
         self._inplaceDone.connect(self._handle_inplace_done)
@@ -96,10 +98,17 @@ class SnapTranslateController(QObject):
         self._app.installNativeEventFilter(self._hotkeys)
         self._setup_tray()
         self._register_hotkeys()
+        lang = self._config.target_lang
         self._tray.showMessage(
-            "SnapTranslate đã sẵn sàng",
-            f"{self._config.hotkey_snip}: Dịch nhanh · {self._config.hotkey_inplace}: Dịch đè tại chỗ · "
-            f"{self._config.hotkey_live}: Khung live · {self._config.hotkey_ocr_copy}: OCR Copy",
+            t(lang, "ready_title"),
+            t(
+                lang,
+                "ready_body",
+                snip=self._config.hotkey_snip,
+                inplace=self._config.hotkey_inplace,
+                live=self._config.hotkey_live,
+                ocr=self._config.hotkey_ocr_copy,
+            ),
             QSystemTrayIcon.MessageIcon.Information,
             4000,
         )
@@ -128,17 +137,17 @@ class SnapTranslateController(QObject):
 
         menu.addSeparator()
 
-        act_history = QAction("📜 Lịch sử dịch...", menu)
-        act_history.triggered.connect(self.open_history)
-        menu.addAction(act_history)
+        self._act_history = QAction("", menu)
+        self._act_history.triggered.connect(self.open_history)
+        menu.addAction(self._act_history)
 
-        act_settings = QAction("⚙ Cài đặt...", menu)
-        act_settings.triggered.connect(self.open_settings)
-        menu.addAction(act_settings)
+        self._act_settings = QAction("", menu)
+        self._act_settings.triggered.connect(self.open_settings)
+        menu.addAction(self._act_settings)
 
-        act_quit = QAction("Thoát SnapTranslate", menu)
-        act_quit.triggered.connect(self.quit_app)
-        menu.addAction(act_quit)
+        self._act_quit = QAction("", menu)
+        self._act_quit.triggered.connect(self.quit_app)
+        menu.addAction(self._act_quit)
 
         self._tray.setContextMenu(menu)
         self._tray.activated.connect(self._on_tray_activated)
@@ -178,22 +187,40 @@ class SnapTranslateController(QObject):
         if dirty:
             self._config.save()
 
-        self._act_snip.setText(f"✦ Dịch nhanh dạng thẻ ({self._config.hotkey_snip})")
-        self._act_inplace.setText(f"🧩 Dịch đè tại chỗ AR ({self._config.hotkey_inplace})")
-        self._act_live.setText(f"▣ Khung dịch trực tiếp ({self._config.hotkey_live})")
-        self._act_ocr.setText(f"📋 OCR copy chữ nhanh ({self._config.hotkey_ocr_copy})")
-        self._tray.setToolTip(
-            f"SnapTranslate — {self._config.hotkey_snip} (Dịch) · "
-            f"{self._config.hotkey_inplace} (Dịch đè) · {self._config.hotkey_live} (Live)"
-        )
+        self._apply_ui_language()
 
         if changed:
             self._tray.showMessage(
-                "Đã tự đổi phím tắt tránh trùng",
+                t(self._config.target_lang, "hk_changed_title"),
                 ", ".join(changed),
                 QSystemTrayIcon.MessageIcon.Information,
                 4000,
             )
+
+    def _apply_ui_language(self) -> None:
+        """Synchronize the entire application's UI language with the primary target language."""
+        lang = self._config.target_lang
+        self._act_snip.setText(t(lang, "tray_snip", hk=self._config.hotkey_snip))
+        self._act_inplace.setText(t(lang, "tray_inplace", hk=self._config.hotkey_inplace))
+        self._act_live.setText(t(lang, "tray_live", hk=self._config.hotkey_live))
+        self._act_ocr.setText(t(lang, "tray_ocr", hk=self._config.hotkey_ocr_copy))
+        self._act_history.setText(t(lang, "tray_history"))
+        self._act_settings.setText(t(lang, "tray_settings"))
+        self._act_quit.setText(t(lang, "tray_quit"))
+        self._tray.setToolTip(
+            t(
+                lang,
+                "tray_tooltip",
+                snip=self._config.hotkey_snip,
+                inplace=self._config.hotkey_inplace,
+                live=self._config.hotkey_live,
+            )
+        )
+        self._overlay.set_ui_language(lang)
+        self._popup.apply_language(lang)
+        self._popup.set_target_lang(lang)
+        self._inplace.apply_language(lang)
+        self._live_frame.apply_language(lang)
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (
@@ -202,26 +229,29 @@ class SnapTranslateController(QObject):
         ):
             self.trigger_instant_snip()
 
-    def _begin_snip(self, mode: str, hint: str) -> None:
+    def _begin_snip(self, mode: str, hint_key: str) -> None:
         self._snip_mode = mode
         self._popup.hide()
         self._inplace.hide()
-        self._overlay.start_selection(hint, freeze_immediately=self._config.freeze_on_snip)
+        self._overlay.start_selection(
+            t(self._config.target_lang, hint_key),
+            freeze_immediately=self._config.freeze_on_snip,
+        )
 
     def trigger_instant_snip(self) -> None:
-        self._begin_snip("instant", "Kéo để khoanh vùng dịch nhanh")
+        self._begin_snip("instant", "hint_instant")
 
     def trigger_inplace_snip(self) -> None:
-        self._begin_snip("inplace", "Kéo để dịch đè trực tiếp lên chữ gốc")
+        self._begin_snip("inplace", "hint_inplace")
 
     def trigger_ocr_copy(self) -> None:
-        self._begin_snip("ocr_copy", "Kéo để nhận diện và copy chữ gốc")
+        self._begin_snip("ocr_copy", "hint_ocr")
 
     def trigger_live_select(self) -> None:
         if self._live_frame.isVisible():
             self._live_frame.stop_and_hide()
             return
-        self._begin_snip("live_select", "Kéo để đặt khung dịch trực tiếp")
+        self._begin_snip("live_select", "hint_live")
 
     def _on_region_selected(
         self, region: CaptureRegion, global_rect: QRect, frozen_crop: Image.Image | None
@@ -251,7 +281,7 @@ class SnapTranslateController(QObject):
             except Exception as exc:
                 self._popup.set_target_lang(target_lang)
                 self._popup.show_loading(global_rect, region)
-                self._popup.show_notice("Lỗi vùng chọn", str(exc))
+                self._popup.show_notice(t(target_lang, "err_region"), str(exc))
                 return
 
             if mode in ("instant", "inplace"):
@@ -264,9 +294,8 @@ class SnapTranslateController(QObject):
                     if is_solid_black_frame(img):
                         self._snipNotice.emit(
                             job_id,
-                            "Vùng được bảo vệ",
-                            "Không đọc được hình ảnh trong vùng chọn (màn hình đen).\n"
-                            "Cửa sổ này có thể đang bật bảo vệ chống chụp/quay (DRM/HDCP hoặc Windows Display Affinity).",
+                            t(target_lang, "err_protected_title"),
+                            t(target_lang, "err_protected_body"),
                         )
                         return
 
@@ -276,9 +305,8 @@ class SnapTranslateController(QObject):
                     if not ocr_res.text.strip():
                         self._snipNotice.emit(
                             job_id,
-                            "Không thấy chữ",
-                            "Không nhận diện được văn bản trong vùng vừa khoanh.\n"
-                            "Thử khoanh rộng hơn một chút hoặc bật đóng băng bằng phím Space khi khoanh.",
+                            t(target_lang, "err_no_text_title"),
+                            t(target_lang, "err_no_text_body"),
                         )
                         return
 
@@ -403,7 +431,7 @@ class SnapTranslateController(QObject):
                     if mode == "inplace" and blocks_to_render:
                         self._inplaceDone.emit(job_id, global_rect, blocks_to_render, full_translated)
                 except Exception as exc:
-                    self._snipNotice.emit(job_id, "Lỗi xử lý", str(exc))
+                    self._snipNotice.emit(job_id, t(target_lang, "err_process"), str(exc))
 
             threading.Thread(target=worker, daemon=True, name=f"snip-{job_id}").start()
 
@@ -466,7 +494,7 @@ class SnapTranslateController(QObject):
         QApplication.clipboard().setText(text)
         preview = text[:120] + ("…" if len(text) > 120 else "")
         self._tray.showMessage(
-            f"Đã copy chữ ({engine})",
+            t(self._config.target_lang, "ocr_copied_title", engine=engine),
             preview,
             QSystemTrayIcon.MessageIcon.Information,
             2800,
@@ -480,9 +508,10 @@ class SnapTranslateController(QObject):
             return
         self._popup.show_notice(title, msg)
 
-    def _on_popup_lang_changed(self, target_lang: str) -> None:
+    def _on_target_lang_changed(self, target_lang: str) -> None:
         self._config.target_lang = target_lang
         self._config.save()
+        self._apply_ui_language()
 
     def _on_retranslate(self, original_text: str, target_lang: str) -> None:
         self._job_seq += 1
@@ -504,14 +533,14 @@ class SnapTranslateController(QObject):
                     tr.translated_text,
                     tr.detected_source,
                     tr.target_lang,
-                    "Dịch lại",
+                    t(target_lang, "retranslate_tag"),
                     elapsed_ms,
                     False,
                     [],
                     "",
                 )
             except Exception as exc:
-                self._snipNotice.emit(job_id, "Lỗi dịch", str(exc))
+                self._snipNotice.emit(job_id, t(target_lang, "err_translate"), str(exc))
 
         threading.Thread(target=worker, daemon=True, name=f"retrans-{job_id}").start()
 
@@ -519,7 +548,7 @@ class SnapTranslateController(QObject):
         self._live_frame.start_around_rect(global_rect)
 
     def open_history(self) -> None:
-        dlg = HistoryDialog(self._history, self._tts)
+        dlg = HistoryDialog(self._history, self._tts, ui_lang=self._config.target_lang)
         dlg.exec()
 
     def open_settings(self) -> None:
@@ -527,8 +556,12 @@ class SnapTranslateController(QObject):
             self._config,
             winocr_langs=self._ocr.available_winocr_languages(),
         )
-        dlg.settingsSaved.connect(self._register_hotkeys)
+        dlg.settingsSaved.connect(self._on_settings_saved)
         dlg.exec()
+
+    def _on_settings_saved(self) -> None:
+        self._register_hotkeys()
+        self._apply_ui_language()
 
     def quit_app(self) -> None:
         self._tts.stop()

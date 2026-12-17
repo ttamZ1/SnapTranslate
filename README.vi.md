@@ -50,6 +50,7 @@ python -m venv .venv
 - Đọc 1 khung hình thuần RAM qua `MediaProjection` chuẩn Android 14 (không lưu ảnh vào Thư viện).
 - Tích hợp sẵn **4 bộ OCR offline Google ML Kit v2** (Latin / Trung / Nhật / Hàn).
 - Hỗ trợ **Thẻ nổi**, **Dịch đè tại chỗ (AR Overlay)**, **TTS**, **Dịch đảo thông minh** và **Lịch sử cục bộ**.
+- **Tự đồng bộ ngôn ngữ giao diện app:** Đổi ngôn ngữ dịch chính sang Anh / Việt / Trung / Nhật / Hàn... là toàn bộ menu, nút bấm và cài đặt tự chuyển ngôn ngữ ngay lập tức (cả Windows lẫn Android).
 - Tải file **APK** trực tiếp trong mục [Releases](https://github.com/ttamZ1/SnapTranslate/releases).
 
 ---

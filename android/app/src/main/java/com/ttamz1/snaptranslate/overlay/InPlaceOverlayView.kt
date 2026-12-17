@@ -28,6 +28,7 @@ data class InPlaceTranslatedBlock(
 class InPlaceOverlayView(
     context: Context,
     private val blocks: List<InPlaceTranslatedBlock>,
+    private val hintText: String,
     private val onDismiss: () -> Unit
 ) : View(context) {
 
@@ -93,7 +94,7 @@ class InPlaceOverlayView(
         }
 
         // Compact dismiss hint at top
-        val hint = "✦ Dịch đè tại chỗ · Chạm màn hình để đóng"
+        val hint = hintText
         val hw = hintTextPaint.measureText(hint) + 30f * density
         val hh = 34f * density
         val hx = (width - hw) / 2f

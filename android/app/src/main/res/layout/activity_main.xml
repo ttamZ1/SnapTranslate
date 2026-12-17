@@ -21,6 +21,7 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/tvSubtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
@@ -88,6 +89,7 @@
             android:padding="16dp">
 
             <TextView
+                android:id="@+id/tvSettingsHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Cấu hình dịch &amp; OCR"
@@ -96,6 +98,7 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvLblTargetLang"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
@@ -110,6 +113,7 @@
                 android:layout_marginTop="4dp" />
 
             <TextView
+                android:id="@+id/tvLblOcrScript"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
@@ -156,6 +160,7 @@
                 android:orientation="horizontal">
 
                 <TextView
+                    android:id="@+id/tvHistoryHeading"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -183,6 +188,7 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/tvPrivacyNote"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"

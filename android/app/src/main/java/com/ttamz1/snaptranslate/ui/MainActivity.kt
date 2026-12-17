@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import com.ttamz1.snaptranslate.R
 import com.ttamz1.snaptranslate.databinding.ActivityMainBinding
 import com.ttamz1.snaptranslate.model.AppPrefs
+import com.ttamz1.snaptranslate.model.UiStrings
 import com.ttamz1.snaptranslate.service.FloatingTranslateService
 
 class MainActivity : AppCompatActivity() {
@@ -94,6 +95,7 @@ class MainActivity : AppCompatActivity() {
         binding.spinnerTargetLang.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 prefs.targetLang = AppPrefs.TARGET_LANGUAGES[pos].first
+                refreshUi()
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -171,40 +173,49 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshUi() {
+        val ui = UiStrings.of(prefs.targetLang)
         val hasOverlay = Settings.canDrawOverlays(this)
         val running = FloatingTranslateService.isRunning
 
-        binding.tvOverlayPerm.text = if (hasOverlay) {
-            "✓ Quyền hiển thị trên ứng dụng khác: Đã cấp"
-        } else {
-            "⚠ Quyền hiển thị trên ứng dụng khác: Chưa cấp"
-        }
+        binding.tvSubtitle.text = ui.subtitle
+        binding.tvSettingsHeading.text = ui.settingsHeading
+        binding.tvLblTargetLang.text = ui.lblTargetLang
+        binding.tvLblOcrScript.text = ui.lblOcrScript
+        binding.switchInPlace.text = ui.swInPlace
+        binding.switchAutoFlip.text = ui.swAutoFlip
+        binding.tvHistoryHeading.text = ui.historyHeading
+        binding.btnClearHistory.text = ui.btnClear
+        binding.btnGrantOverlay.text = ui.btnGrantOverlay
+        binding.tvPrivacyNote.text = ui.privacyNote
+
+        binding.tvOverlayPerm.text = if (hasOverlay) ui.permOk else ui.permMissing
         binding.tvOverlayPerm.setTextColor(
             ContextCompat.getColor(this, if (hasOverlay) R.color.status_ok else R.color.status_warn)
         )
         binding.btnGrantOverlay.visibility = if (hasOverlay) View.GONE else View.VISIBLE
 
         if (running) {
-            binding.tvServiceStatus.text = "● Bong bóng dịch nổi đang BẬT"
+            binding.tvServiceStatus.text = ui.statusOn
             binding.tvServiceStatus.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan))
-            binding.btnToggleBubble.text = "Tắt Bong Bóng Dịch Nổi"
+            binding.btnToggleBubble.text = ui.btnStopBubble
         } else {
-            binding.tvServiceStatus.text = "● Bong bóng dịch nổi đang tắt"
+            binding.tvServiceStatus.text = ui.statusOff
             binding.tvServiceStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-            binding.btnToggleBubble.text = "Bật Bong Bóng Dịch Nổi"
+            binding.btnToggleBubble.text = ui.btnStartBubble
         }
 
         renderHistory()
     }
 
     private fun renderHistory() {
+        val ui = UiStrings.of(prefs.targetLang)
         val container = binding.historyContainer
         container.removeAllViews()
         val items = prefs.getHistory()
         if (items.isEmpty()) {
             container.addView(
                 TextView(this).apply {
-                    text = "Chưa có lịch sử dịch nào."
+                    text = ui.historyEmpty
                     setTextColor(Color.parseColor("#64748B"))
                     textSize = 13f
                     setPadding(0, 8, 0, 8)
@@ -229,13 +240,13 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("SnapTranslate", item.translated))
-                    Toast.makeText(context, "Đã copy bản dịch ✓", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, ui.copiedToast, Toast.LENGTH_SHORT).show()
                 }
             }
 
             row.addView(
                 TextView(this).apply {
-                    text = "${item.sourceLang.uppercase()} → ${item.targetLang.uppercase()}  ·  Chạm để copy"
+                    text = "${item.sourceLang.uppercase()} → ${item.targetLang.uppercase()}  ·  ${ui.tapToCopy}"
                     setTextColor(Color.parseColor("#7DD3FC"))
                     textSize = 11f
                 }
