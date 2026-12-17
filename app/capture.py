@@ -88,9 +88,29 @@ def capture_region_image(region: CaptureRegion) -> Image.Image:
         raise ValueError("Vùng chọn nằm ngoài màn hình hoặc quá nhỏ.")
 
     monitor = {"left": left, "top": top, "width": width, "height": height}
-    with mss.mss() as sct:
+    sct_cls = getattr(mss, "MSS", mss.mss)
+    with sct_cls() as sct:
         raw = sct.grab(monitor)
         return Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+
+
+WDA_EXCLUDEFROMCAPTURE = 0x00000011
+
+
+def exclude_own_window_from_capture(hwnd: int) -> bool:
+    """Exclude our own overlay HWND from screen capture (Win10 2004+/Win11).
+
+    Prevents flicker and self-capture loops in Live In-Place AR mode without
+    ever hiding the overlay from the user's screen.
+    """
+    try:
+        return bool(
+            ctypes.windll.user32.SetWindowDisplayAffinity(
+                wintypes.HWND(hwnd), WDA_EXCLUDEFROMCAPTURE
+            )
+        )
+    except Exception:
+        return False
 
 
 def is_solid_black_frame(image: Image.Image) -> bool:

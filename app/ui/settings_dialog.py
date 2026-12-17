@@ -116,6 +116,10 @@ class SettingsDialog(QDialog):
         self._freeze_cb.setChecked(config.freeze_on_snip)
         layout.addWidget(self._freeze_cb)
 
+        self._live_inplace_cb = QCheckBox("Mặc định bật Dịch đè AR trực tiếp trong chế độ Khung Live")
+        self._live_inplace_cb.setChecked(config.live_in_place)
+        layout.addWidget(self._live_inplace_cb)
+
         self._auto_copy_cb = QCheckBox("Tự động copy bản dịch vào clipboard sau khi khoanh")
         self._auto_copy_cb.setChecked(config.auto_copy_translation)
         layout.addWidget(self._auto_copy_cb)
@@ -167,6 +171,7 @@ class SettingsDialog(QDialog):
         self._config.live_interval_ms = int(self._interval_spin.value())
         self._config.smart_auto_flip = self._flip_cb.isChecked()
         self._config.freeze_on_snip = self._freeze_cb.isChecked()
+        self._config.live_in_place = self._live_inplace_cb.isChecked()
         self._config.auto_copy_translation = self._auto_copy_cb.isChecked()
         self._config.show_original_expanded = self._expand_orig_cb.isChecked()
         self._config.save()

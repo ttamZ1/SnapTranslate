@@ -50,7 +50,7 @@ flowchart LR
 ### Key Features
 - **`Alt + X` — Instant Region Translate (Floating Fluent Card):** Smooth translucent cutout overlay across multi-monitor & mixed-DPI setups (100% / 125% / 150% / 200%) with pixel-exact Win32 coordinate mapping.
 - **`Alt + Z` — In-Place AR Overlay:** Samples each text block's local background color, picks a high-contrast WCAG foreground color, and renders auto-fitted translated pills directly over the original text.
-- **`Alt + W` — Live Pin Frame (Side-by-Side / Docked):** Locks a transparent capture rectangle over subtitles, games, or live chats while displaying scrollable translations in a docked companion panel—zero layout jumping and zero self-capture feedback loops.
+- **`Alt + W` — Live Pin Frame (In-Place AR + Docked Side Panel):** Defaults to **flicker-free, click-through Live In-Place AR**—paints translated pills directly over moving chat/subtitles/games while using `WDA_EXCLUDEFROMCAPTURE` on its own overlay layer so you can scroll and click right through the translations with zero blinking and zero self-capture loops. Toggle **`Dịch đè`** off anytime to switch to the docked scrollable side panel.
 - **`Alt + C` — Fast OCR Copy:** Drag any region to extract and copy text directly to the clipboard.
 - **Press `Space` while snipping:** Instantly freeze/unfreeze moving video subtitles or tooltips purely in RAM.
 - **Chat Conversation Parser:** Automatically recognizes Telegram, Discord, and Slack chats—preserving colored usernames, reply quotes, and timestamps while filtering left-gutter avatar initials and `edited` tags.

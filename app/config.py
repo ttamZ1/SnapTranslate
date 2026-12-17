@@ -47,8 +47,9 @@ class AppConfig:
     auto_copy_translation: bool = False
     show_original_expanded: bool = False
     freeze_on_snip: bool = False
-    live_interval_ms: int = 750
-    live_opacity: float = 0.92
+    live_in_place: bool = True
+    live_interval_ms: int = 550
+    live_opacity: float = 0.94
     hotkey_snip: str = "Alt+X"
     hotkey_inplace: str = "Alt+Z"
     hotkey_live: str = "Alt+W"

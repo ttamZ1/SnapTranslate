@@ -28,7 +28,7 @@
 ### Phím tắt mặc định
 - **`Alt + X`** — Khoanh vùng dịch nhanh (Thẻ nổi Fluent Glass, hỗ trợ đa màn hình & mọi tỷ lệ DPI)
 - **`Alt + Z`** — Dịch đè trực tiếp tại chỗ (In-Place AR Overlay với màu nền & độ tương phản WCAG tự động)
-- **`Alt + W`** — Khung dịch trực tiếp (Khung quét cố định + bảng dịch cuộn ghép sát bên cạnh/bên dưới)
+- **`Alt + W`** — Khung dịch trực tiếp (**Live Dịch đè AR** không nhấp nháy, xuyên chuột/cuộn nhờ tách lớp `WDA_EXCLUDEFROMCAPTURE` cho chính lớp phủ của app; bấm tắt nút `Dịch đè` bất cứ lúc nào để chuyển sang bảng dịch cuộn ghép cạnh)
 - **`Alt + C`** — OCR Copy nhanh vào clipboard
 - **`Space`** *(khi đang khoanh)* — Đóng băng / mở băng khung hình tức thì trong RAM
 

@@ -204,15 +204,27 @@ def test_hotkeys_and_ui_smoke() -> None:
             "Xin chào thế giới",
         )
         inplace.hide()
+        from app.ui.live_frame import LiveOverlayPill, LiveTranslateFrame
         live = LiveTranslateFrame(cfg, ocr, translator)
         live.start_around_rect(QRect(100, 100, 420, 320))
         app.processEvents()
         vp_before = live._viewport.size()
-        huge_html = "<p>" + "<br>".join(f"Line {i} translated chat message" for i in range(40)) + "</p>"
-        live._apply_result("plain", huge_html, "ZH-CN → VI · Chat (10)", "")
+        # Test Live In-Place AR pills rendering & zero viewport jump
+        sample_pills = [
+            LiveOverlayPill(12, 16, 220, 32, "Xin chào từ chế độ Live dịch đè!", (24, 37, 51), (248, 250, 252)),
+            LiveOverlayPill(12, 62, 240, 32, "Tự cuộn xuyên chuột không nhấp nháy", (24, 37, 51), (248, 250, 252)),
+        ]
+        live._apply_result("plain", "", "ZH-CN → VI · AR (2)", "", sample_pills)
         app.processEvents()
-        vp_after = live._viewport.size()
-        assert vp_before == vp_after, f"Viewport jumped! {vp_before} != {vp_after}"
+        assert len(live._ar_layer._pills) == 2
+        assert live._viewport.size() == vp_before, "Viewport jumped in AR mode!"
+        # Toggle to docked side-panel mode & verify 40 lines HTML never changes viewport size
+        live._inplace_btn.setChecked(False)
+        app.processEvents()
+        huge_html = "<p>" + "<br>".join(f"Line {i} translated chat message" for i in range(40)) + "</p>"
+        live._apply_result("plain", huge_html, "ZH-CN → VI · Chat (10)", "", [])
+        app.processEvents()
+        assert live._viewport.size() == vp_before, "Viewport jumped in Side Panel mode!"
         live.stop_and_hide()
         hist_dlg = HistoryDialog(hist, tts)
         settings = SettingsDialog(cfg, winocr_langs=["en-US"])

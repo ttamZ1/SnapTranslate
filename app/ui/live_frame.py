@@ -1,22 +1,30 @@
-"""Rock-solid Live Pin Region (Khung dịch trực tiếp) with separate docked result panel.
-
-Architecture:
-- LiveTranslateFrame is ONLY the locked transparent capture frame (top toolbar + hollow viewport).
-  Its geometry NEVER auto-resizes when translations arrive, eliminating viewport jumping and
-  preventing self-capture feedback loops.
-- _LiveResultPanel is an independent scrollable dark-glass window docked cleanly beside (or below)
-  the capture frame, keeping original text and live translations crystal clear side-by-side.
+"""Live Pin Region (Khung dịch trực tiếp) with BOTH:
+1. Flicker-free, click-through Live In-Place AR Overlay (dịch đè trực tiếp lên chữ gốc)
+   powered by WDA_EXCLUDEFROMCAPTURE on our own overlay windows (zero blinking, zero self-capture).
+2. Docked scrollable Side Panel mode (bảng dịch ghép cạnh) for easy copy/chat cards.
 """
 
 from __future__ import annotations
 
-import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from difflib import SequenceMatcher
+import re
+import threading
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent, QMouseEvent, QPainter, QPen
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QGuiApplication,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -32,14 +40,140 @@ from PySide6.QtWidgets import (
 from app.capture import (
     CaptureRegion,
     capture_region_image,
+    exclude_own_window_from_capture,
     get_window_physical_rect,
     is_solid_black_frame,
 )
-from app.chat_parser import format_chat_html, format_chat_plain
+from app.chat_parser import (
+    _TIMESTAMP_ONLY_RE,
+    _extract_trailing_timestamp,
+    format_chat_html,
+    format_chat_plain,
+)
 from app.config import AppConfig, TARGET_LANGUAGES
 from app.ocr import HybridOcrEngine
 from app.translator import TranslatorService
 from app.ui.styles import DARK_GLASS_QSS
+
+_AVATAR_INITIALS_RE = re.compile(r"^[A-Z]{1,2}$")
+_PURE_PUNCT_NUM_RE = re.compile(r"^[\d\s:.,/+\-•·✓✔↩↪←→|@#%]+$")
+
+
+@dataclass
+class LiveOverlayPill:
+    """Translated text pill positioned directly over an OCR block in viewport logical coords."""
+
+    x: float
+    y: float
+    w: float
+    h: float
+    translated: str
+    bg_rgb: tuple[int, int, int]
+    fg_rgb: tuple[int, int, int]
+
+
+class _LiveInPlaceLayer(QWidget):
+    """Click-through, scroll-through, capture-excluded AR layer painting pills over live text."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            None,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._pills: list[LiveOverlayPill] = []
+        self._excluded_from_capture = False
+
+    def ensure_capture_excluded(self) -> None:
+        if not self._excluded_from_capture:
+            self._excluded_from_capture = exclude_own_window_from_capture(int(self.winId()))
+
+    def set_pills(self, pills: list[LiveOverlayPill]) -> None:
+        self._pills = pills
+        self.update()
+
+    def clear_pills(self) -> None:
+        if self._pills:
+            self._pills = []
+            self.update()
+
+    @staticmethod
+    def _fit_font(text: str, box_w: float, box_h: float) -> QFont:
+        max_pt = max(9, min(18, int(box_h * 0.56)))
+        for pt in range(max_pt, 7, -1):
+            font = QFont("Segoe UI", pt, QFont.Weight.DemiBold)
+            fm = QFontMetrics(font)
+            bound = fm.boundingRect(
+                QRect(0, 0, max(36, int(box_w - 10)), 2000),
+                Qt.TextFlag.TextWordWrap,
+                text,
+            )
+            if bound.height() <= box_h + 8:
+                return font
+        return QFont("Segoe UI", 8, QFont.Weight.DemiBold)
+
+    def paintEvent(self, _event) -> None:
+        if not self._pills:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+
+        max_w = float(self.width())
+        max_h = float(self.height())
+        placed_rects: list[QRectF] = []
+
+        for pill in self._pills:
+            bx = max(2.0, pill.x - 4.0)
+            by = max(2.0, pill.y - 2.0)
+            bw = max(54.0, min(max_w - bx - 2.0, pill.w + 14.0))
+            bh = max(22.0, pill.h + 6.0)
+
+            font = self._fit_font(pill.translated, bw, bh)
+            painter.setFont(font)
+            fm = QFontMetrics(font)
+            needed = fm.boundingRect(
+                QRect(0, 0, max(40, int(bw - 10)), 2000),
+                Qt.TextFlag.TextWordWrap,
+                pill.translated,
+            )
+
+            draw_w = max(bw, min(max_w - bx - 2.0, float(needed.width() + 14)))
+            draw_h = max(bh, float(needed.height() + 8))
+
+            # Gently nudge downward if overlapping an immediately preceding pill
+            rect = QRectF(bx, by, draw_w, draw_h)
+            for prev in placed_rects:
+                if rect.intersects(prev) and abs(rect.left() - prev.left()) < max(rect.width(), prev.width()) * 0.8:
+                    rect.moveTop(prev.bottom() + 2.0)
+
+            if rect.bottom() > max_h - 2.0:
+                rect.setHeight(max(18.0, max_h - rect.top() - 2.0))
+            if rect.top() >= max_h - 14.0:
+                continue
+
+            placed_rects.append(rect)
+
+            r, g, b = pill.bg_rgb
+            fr, fg, fb = pill.fg_rgb
+            painter.setBrush(QColor(r, g, b, 246))
+            painter.setPen(QPen(QColor(56, 189, 248, 95), 1.0))
+            painter.drawRoundedRect(rect, 6.0, 6.0)
+
+            painter.setPen(QColor(fr, fg, fb))
+            painter.drawText(
+                rect.adjusted(6.0, 2.0, -6.0, -2.0),
+                Qt.AlignmentFlag.AlignLeft
+                | Qt.AlignmentFlag.AlignVCenter
+                | Qt.TextFlag.TextWordWrap,
+                pill.translated,
+            )
+
+        painter.end()
 
 
 class _ViewportFrame(QWidget):
@@ -55,7 +189,6 @@ class _ViewportFrame(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         r = self.rect().adjusted(1, 1, -2, -2)
 
-        # Crisp cyan capture perimeter
         painter.setPen(QPen(QColor(56, 189, 248, 225), 2.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(r)
@@ -109,7 +242,6 @@ class _LiveResultPanel(QWidget):
         layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(6)
 
-        # Header bar
         self._header = QWidget()
         hdr = QHBoxLayout(self._header)
         hdr.setContentsMargins(2, 0, 2, 0)
@@ -118,7 +250,6 @@ class _LiveResultPanel(QWidget):
         self._title_badge = QLabel("✦ Bản dịch trực tiếp")
         self._title_badge.setObjectName("LangBadge")
         hdr.addWidget(self._title_badge)
-
         hdr.addStretch(1)
 
         self._copy_btn = QPushButton("Copy")
@@ -134,7 +265,6 @@ class _LiveResultPanel(QWidget):
 
         layout.addWidget(self._header)
 
-        # Scrollable rich-text output — NEVER forces parent window resize!
         self._viewer = QTextBrowser()
         self._viewer.setObjectName("TranslatedView")
         self._viewer.setOpenLinks(False)
@@ -142,7 +272,6 @@ class _LiveResultPanel(QWidget):
         self._viewer.setPlainText("Đặt khung xanh lên vùng có chữ để dịch tự động...")
         layout.addWidget(self._viewer, 1)
 
-        # Subtle bottom-right resize grip row
         foot = QHBoxLayout()
         foot.setContentsMargins(2, 0, 0, 0)
         self._hint_lbl = QLabel("Kéo thanh trên để di chuyển · Cuộn để xem thêm")
@@ -210,9 +339,10 @@ class _LiveResultPanel(QWidget):
 
 
 class LiveTranslateFrame(QWidget):
-    """Locked transparent capture frame paired with a non-overlapping scrollable Result Panel."""
+    """Locked transparent capture frame supporting Live In-Place AR Overlay & Docked Side Panel."""
 
-    _translationReady = Signal(str, str, str, str)  # (plain, html, status_badge, error_msg)
+    _translationReady = Signal(str, str, str, str, object)  # (plain, html, badge, error, pills)
+    _clearStalePills = Signal()
 
     def __init__(
         self,
@@ -228,14 +358,16 @@ class LiveTranslateFrame(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setStyleSheet(DARK_GLASS_QSS)
-        self.setMinimumSize(260, 100)
+        self.setMinimumSize(290, 100)
 
         self._config = config
         self._ocr = ocr_engine
         self._translator = translator
         self._paused = False
         self._busy = False
+        self._in_place_mode = bool(config.live_in_place)
         self._docked = True
+        self._excluded_from_capture = False
         self._last_thumb: np.ndarray | None = None
         self._last_ocr_text = ""
         self._last_translated = ""
@@ -254,17 +386,25 @@ class LiveTranslateFrame(QWidget):
         self._toolbar.setObjectName("LiveToolbar")
         self._toolbar.setFixedHeight(36)
         tb = QHBoxLayout(self._toolbar)
-        tb.setContentsMargins(10, 4, 8, 4)
-        tb.setSpacing(6)
+        tb.setContentsMargins(8, 4, 6, 4)
+        tb.setSpacing(5)
 
         self._status_dot = QLabel("● LIVE")
         self._status_dot.setStyleSheet("color: #38BDF8; font-weight: 700; font-size: 11px;")
         tb.addWidget(self._status_dot)
 
-        self._badge = QLabel("Khung quét cố định")
+        self._badge = QLabel("Dịch đè AR")
         self._badge.setObjectName("MetaLabel")
         tb.addWidget(self._badge)
         tb.addStretch(1)
+
+        self._inplace_btn = QPushButton("Dịch đè")
+        self._inplace_btn.setObjectName("IconBtn")
+        self._inplace_btn.setCheckable(True)
+        self._inplace_btn.setChecked(self._in_place_mode)
+        self._inplace_btn.setToolTip("Bật: Dịch đè trực tiếp lên chữ gốc (xuyên chuột/cuộn) · Tắt: Hiện bảng cạnh")
+        self._inplace_btn.toggled.connect(self._on_inplace_toggled)
+        tb.addWidget(self._inplace_btn)
 
         self._target_combo = QComboBox()
         for code, name in TARGET_LANGUAGES:
@@ -275,13 +415,11 @@ class LiveTranslateFrame(QWidget):
         self._target_combo.currentIndexChanged.connect(self._on_lang_changed)
         tb.addWidget(self._target_combo)
 
-        self._dock_btn = QPushButton("🔗")
-        self._dock_btn.setObjectName("IconBtn")
-        self._dock_btn.setCheckable(True)
-        self._dock_btn.setChecked(True)
-        self._dock_btn.setToolTip("Tự động ghép bảng dịch sát cạnh khung quét")
-        self._dock_btn.toggled.connect(self._on_dock_toggled)
-        tb.addWidget(self._dock_btn)
+        self._copy_btn = QPushButton("📋")
+        self._copy_btn.setObjectName("IconBtn")
+        self._copy_btn.setToolTip("Copy toàn bộ bản dịch hiện tại")
+        self._copy_btn.clicked.connect(self._copy_current)
+        tb.addWidget(self._copy_btn)
 
         self._pause_btn = QPushButton("⏸")
         self._pause_btn.setObjectName("IconBtn")
@@ -301,37 +439,53 @@ class LiveTranslateFrame(QWidget):
         self._viewport = _ViewportFrame()
         root.addWidget(self._viewport, 1)
 
-        # Companion scrollable result panel
+        # Click-through AR pill layer (aligned pixel-for-pixel with _viewport)
+        self._ar_layer = _LiveInPlaceLayer()
+
+        # Companion scrollable result panel (used when Dịch đè is OFF)
         self._result_panel = _LiveResultPanel()
         self._result_panel.copyRequested.connect(self._copy_current)
         self._result_panel.closeRequested.connect(self.stop_and_hide)
 
         self._translationReady.connect(self._apply_result)
+        self._clearStalePills.connect(self._ar_layer.clear_pills)
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
 
+    def _ensure_capture_excluded(self) -> None:
+        if not self._excluded_from_capture:
+            self._excluded_from_capture = exclude_own_window_from_capture(int(self.winId()))
+            exclude_own_window_from_capture(int(self._result_panel.winId()))
+        self._ar_layer.ensure_capture_excluded()
+
     def start_around_rect(self, anchor_rect: QRect | None = None) -> None:
         self._paused = False
+        self._in_place_mode = bool(self._config.live_in_place)
+        self._inplace_btn.blockSignals(True)
+        self._inplace_btn.setChecked(self._in_place_mode)
+        self._inplace_btn.blockSignals(False)
+
         self._docked = True
-        self._dock_btn.setChecked(True)
         self._result_panel.manually_moved = False
         self._pause_btn.setText("⏸")
         self._status_dot.setText("● LIVE")
         self._status_dot.setStyleSheet("color: #38BDF8; font-weight: 700; font-size: 11px;")
         self._last_thumb = None
         self._last_ocr_text = ""
+        self._ar_layer.clear_pills()
 
         if anchor_rect is not None and anchor_rect.width() >= 40 and anchor_rect.height() >= 20:
-            w = max(280, anchor_rect.width() + 8)
+            w = max(300, anchor_rect.width() + 8)
             h = 36 + max(64, anchor_rect.height() + 8)
             x = anchor_rect.left() - 4
             y = max(8, anchor_rect.top() - 40)
             self.setGeometry(x, y, w, h)
         else:
-            self.resize(480, 220)
+            self.resize(480, 260)
 
         self.setWindowOpacity(self._config.live_opacity)
+        self._ar_layer.setWindowOpacity(self._config.live_opacity)
         self._result_panel.setWindowOpacity(self._config.live_opacity)
         self._result_panel.set_content(
             "✦ Đang quét...", "Đang đọc chữ và dịch tự động trong khung xanh..."
@@ -339,15 +493,33 @@ class LiveTranslateFrame(QWidget):
 
         self.show()
         self.raise_()
-        self._position_result_panel(force=True)
-        self._result_panel.show()
-        self._result_panel.raise_()
+        self._ensure_capture_excluded()
+        self._sync_companion_windows(force_dock=True)
 
         self._timer.start(max(350, int(self._config.live_interval_ms)))
-        QTimer.singleShot(120, self._tick)
+        QTimer.singleShot(100, self._tick)
+
+    def _sync_companion_windows(self, force_dock: bool = False) -> None:
+        """Keep _ar_layer pixel-aligned with _viewport, or dock _result_panel outside."""
+        vp_top_left = self.mapToGlobal(self._viewport.geometry().topLeft())
+        vp_rect = QRect(vp_top_left, self._viewport.size()).adjusted(3, 3, -3, -3)
+        self._ar_layer.setGeometry(vp_rect)
+
+        if self._in_place_mode:
+            self._result_panel.hide()
+            if self.isVisible():
+                self._ar_layer.show()
+                self._ar_layer.ensure_capture_excluded()
+                self._ar_layer.raise_()
+                self.raise_()
+        else:
+            self._ar_layer.hide()
+            self._position_result_panel(force=force_dock)
+            if self.isVisible():
+                self._result_panel.show()
+                self._result_panel.raise_()
 
     def _position_result_panel(self, force: bool = False) -> None:
-        """Dock Result Panel cleanly outside the capture frame (side-by-side or below)."""
         if not force and (not self._docked or self._result_panel.manually_moved):
             return
 
@@ -361,7 +533,6 @@ class LiveTranslateFrame(QWidget):
         bottom_space = avail.bottom() - frame.bottom() - gap
         top_space = frame.top() - avail.top() - gap
 
-        # Prefer side-by-side docking for tall regions (chat/manga/documents) when space allows
         is_tall = frame.height() >= 190
         if is_tall and right_space >= 320:
             pw = min(460, max(320, min(frame.width(), right_space - 6)))
@@ -384,7 +555,6 @@ class LiveTranslateFrame(QWidget):
             px = max(avail.left() + 8, min(frame.left(), avail.right() - pw - 8))
             py = frame.top() - gap - ph
         else:
-            # Fallback: dock right/bottom clamped cleanly
             pw = min(400, max(300, avail.width() // 3))
             ph = min(240, max(160, avail.height() // 3))
             px = max(avail.left() + 8, avail.right() - pw - 12)
@@ -394,14 +564,21 @@ class LiveTranslateFrame(QWidget):
 
     def stop_and_hide(self) -> None:
         self._timer.stop()
+        self._ar_layer.clear_pills()
+        self._ar_layer.hide()
         self._result_panel.hide()
         self.hide()
 
-    def _on_dock_toggled(self, checked: bool) -> None:
-        self._docked = checked
-        if checked:
-            self._result_panel.manually_moved = False
-            self._position_result_panel(force=True)
+    def _on_inplace_toggled(self, checked: bool) -> None:
+        self._in_place_mode = checked
+        self._config.live_in_place = checked
+        self._config.save()
+        self._last_thumb = None
+        self._last_ocr_text = ""
+        self._ar_layer.clear_pills()
+        self._sync_companion_windows(force_dock=True)
+        self._badge.setText("Dịch đè AR" if checked else "Bảng cạnh")
+        QTimer.singleShot(80, self._tick)
 
     def _toggle_pause(self) -> None:
         self._paused = not self._paused
@@ -421,24 +598,39 @@ class LiveTranslateFrame(QWidget):
         self._config.save()
         self._last_thumb = None
         self._last_ocr_text = ""
+        self._ar_layer.clear_pills()
         self._tick()
 
     def _copy_current(self) -> None:
         if self._last_translated:
             QApplication.clipboard().setText(self._last_translated)
+            prev_badge = self._badge.text()
+            self._badge.setText("Đã copy ✓")
             self._result_panel.set_copy_feedback(True)
+            QTimer.singleShot(1200, lambda: self._badge.setText(prev_badge))
             QTimer.singleShot(1200, lambda: self._result_panel.set_copy_feedback(False))
 
     def _compute_viewport_physical_region(self) -> CaptureRegion:
         win_rect = get_window_physical_rect(int(self.winId()))
         dpr = max(1.0, float(self.devicePixelRatioF()))
         vp_geo = self._viewport.geometry()
-        inset = max(4, int(round(4 * dpr)))
+        inset = max(3, int(round(3 * dpr)))
         left = win_rect.left + int(round(vp_geo.left() * dpr)) + inset
         top = win_rect.top + int(round(vp_geo.top() * dpr)) + inset
         width = int(round(vp_geo.width() * dpr)) - 2 * inset
         height = int(round(vp_geo.height() * dpr)) - 2 * inset
         return CaptureRegion(left, top, max(0, width), max(0, height))
+
+    @staticmethod
+    def _clean_block_for_overlay(raw_text: str) -> str:
+        """Strip pure timestamps/avatar initials so AR pills only cover real message text."""
+        t = raw_text.strip()
+        if not t:
+            return ""
+        if _TIMESTAMP_ONLY_RE.match(t) or _AVATAR_INITIALS_RE.match(t) or _PURE_PUNCT_NUM_RE.match(t):
+            return ""
+        body, _ts = _extract_trailing_timestamp(t)
+        return body.strip()
 
     def _tick(self) -> None:
         if self._paused or self._busy or not self.isVisible():
@@ -450,16 +642,10 @@ class LiveTranslateFrame(QWidget):
         if not region.is_valid:
             return
 
-        # Guard against self-capture if user manually dragged the result panel over the capture box
-        if self._result_panel.isVisible():
-            vp_global = QRect(
-                self.mapToGlobal(self._viewport.geometry().topLeft()),
-                self._viewport.size(),
-            )
-            if vp_global.intersects(self._result_panel.frameGeometry()):
-                return
-
         self._busy = True
+        in_place = self._in_place_mode
+        vp_logical_w = max(1, self._ar_layer.width() or self._viewport.width() - 6)
+        vp_logical_h = max(1, self._ar_layer.height() or self._viewport.height() - 6)
         target_lang = str(self._target_combo.currentData())
         source_lang = self._config.source_lang
         ocr_engine_pref = self._config.ocr_engine
@@ -471,11 +657,13 @@ class LiveTranslateFrame(QWidget):
             try:
                 img = capture_region_image(region)
                 if is_solid_black_frame(img):
+                    self._clearStalePills.emit()
                     self._translationReady.emit(
                         "",
                         "",
-                        "Vùng đen / bị bảo vệ",
+                        "Vùng đen / bảo vệ",
                         "Không đọc được nội dung (vùng đen hoặc ứng dụng bật bảo vệ chống chụp).",
+                        [],
                     )
                     return
 
@@ -487,6 +675,9 @@ class LiveTranslateFrame(QWidget):
                     diff = float(np.mean(np.abs(thumb - self._last_thumb)))
                     if diff < 1.6:
                         return
+                    # Big scroll or scene jump: clear stale pills immediately so old text doesn't linger
+                    if in_place and diff > 13.0:
+                        self._clearStalePills.emit()
                 self._last_thumb = thumb
 
                 ocr_res = self._ocr.recognize(
@@ -496,6 +687,8 @@ class LiveTranslateFrame(QWidget):
                 )
                 text = ocr_res.text.strip()
                 if not text:
+                    self._clearStalePills.emit()
+                    self._last_ocr_text = ""
                     return
 
                 if self._last_ocr_text:
@@ -504,6 +697,57 @@ class LiveTranslateFrame(QWidget):
                         return
                 self._last_ocr_text = text
 
+                if in_place and ocr_res.blocks:
+                    sx = vp_logical_w / max(1, img.width)
+                    sy = vp_logical_h / max(1, img.height)
+
+                    valid_blocks = []
+                    for blk in ocr_res.blocks[:22]:
+                        cleaned = self._clean_block_for_overlay(blk.text)
+                        if cleaned:
+                            valid_blocks.append((blk, cleaned))
+
+                    if not valid_blocks:
+                        self._clearStalePills.emit()
+                        return
+
+                    def tr_one(pair):
+                        blk, cleaned = pair
+                        res = self._translator.translate(
+                            cleaned,
+                            target_lang=target_lang,
+                            source_lang=source_lang,
+                            smart_auto_flip=smart_flip,
+                            secondary_lang=secondary_lang,
+                        )
+                        return blk, res
+
+                    with ThreadPoolExecutor(max_workers=min(6, len(valid_blocks))) as pool:
+                        translated_pairs = list(pool.map(tr_one, valid_blocks))
+
+                    pills: list[LiveOverlayPill] = []
+                    lines_plain: list[str] = []
+                    for blk, tr_res in translated_pairs:
+                        pills.append(
+                            LiveOverlayPill(
+                                x=blk.x * sx,
+                                y=blk.y * sy,
+                                w=blk.width * sx,
+                                h=blk.height * sy,
+                                translated=tr_res.translated_text,
+                                bg_rgb=blk.bg_rgb,
+                                fg_rgb=blk.fg_rgb,
+                            )
+                        )
+                        lines_plain.append(tr_res.translated_text)
+
+                    first = translated_pairs[0][1]
+                    arrow = "⇄" if first.auto_flipped else "→"
+                    badge = f"{first.detected_source.upper()} {arrow} {first.target_lang.upper()} · AR ({len(pills)})"
+                    self._translationReady.emit("\n".join(lines_plain), "", badge, "", pills)
+                    return
+
+                # Side-panel mode (rich chat cards or plain text)
                 if ocr_res.is_chat:
                     chat_msgs, detected_src, _provider = self._translator.translate_chat_messages(
                         ocr_res.chat_messages,
@@ -518,7 +762,7 @@ class LiveTranslateFrame(QWidget):
                         f"{detected_src.upper()} → {target_lang.upper()} · "
                         f"Chat ({len(chat_msgs)})"
                     )
-                    self._translationReady.emit(plain_out, html_out, badge, "")
+                    self._translationReady.emit(plain_out, html_out, badge, "", [])
                 else:
                     tr = self._translator.translate(
                         text,
@@ -529,24 +773,39 @@ class LiveTranslateFrame(QWidget):
                     )
                     arrow = "⇄" if tr.auto_flipped else "→"
                     badge = f"{tr.detected_source.upper()} {arrow} {tr.target_lang.upper()} · {ocr_res.engine}"
-                    self._translationReady.emit(tr.translated_text, "", badge, "")
+                    self._translationReady.emit(tr.translated_text, "", badge, "", [])
             except Exception as exc:
-                self._translationReady.emit("", "", "Lỗi kết nối", str(exc))
+                self._translationReady.emit("", "", "Lỗi kết nối", str(exc), [])
             finally:
                 self._busy = False
 
         threading.Thread(target=worker, daemon=True, name="live-translate").start()
 
-    def _apply_result(self, translated: str, rich_html: str, badge: str, error_msg: str) -> None:
+    def _apply_result(
+        self,
+        translated: str,
+        rich_html: str,
+        badge: str,
+        error_msg: str,
+        pills: list[LiveOverlayPill],
+    ) -> None:
         if badge:
             self._badge.setText(badge)
+        if translated:
+            self._last_translated = translated
+
+        if self._in_place_mode:
+            if error_msg:
+                self._ar_layer.clear_pills()
+            elif pills:
+                self._ar_layer.set_pills(pills)
+            return
+
         if error_msg:
             self._result_panel.set_content(badge or "Thông báo", error_msg)
         elif rich_html:
-            self._last_translated = translated
             self._result_panel.set_content(badge, translated, rich_html)
         elif translated:
-            self._last_translated = translated
             self._result_panel.set_content(badge, translated)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -564,10 +823,12 @@ class LiveTranslateFrame(QWidget):
             self._resizing = True
             self._resize_origin = event.globalPosition().toPoint()
             self._resize_start_size = self.size()
+            self._ar_layer.clear_pills()
             event.accept()
             return
         if self._toolbar.geometry().contains(pos):
             self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self._ar_layer.clear_pills()
             event.accept()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
@@ -576,11 +837,11 @@ class LiveTranslateFrame(QWidget):
             new_w = max(self.minimumWidth(), self._resize_start_size.width() + delta.x())
             new_h = max(self.minimumHeight(), self._resize_start_size.height() + delta.y())
             self.resize(new_w, new_h)
-            self._position_result_panel()
+            self._sync_companion_windows()
             event.accept()
         elif self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
             self.move(event.globalPosition().toPoint() - self._drag_offset)
-            self._position_result_panel()
+            self._sync_companion_windows()
             event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -588,7 +849,8 @@ class LiveTranslateFrame(QWidget):
         self._drag_offset = None
         self._resizing = False
         if moved_or_resized:
+            self._sync_companion_windows()
             self._last_thumb = None
             self._last_ocr_text = ""
-            QTimer.singleShot(150, self._tick)
+            QTimer.singleShot(140, self._tick)
         super().mouseReleaseEvent(event)
