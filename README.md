@@ -1,55 +1,64 @@
-# ✦ SnapTranslate — Khoanh vùng dịch mượt trên Windows & Android
+<p align="center">
+  <strong>English</strong> · <a href="README.vi.md">Tiếng Việt</a>
+</p>
 
-**SnapTranslate** là bộ ứng dụng dịch màn hình mã nguồn mở (Windows PC + Android) được thiết kế để khắc phục những điểm chưa tối ưu của các công cụ hiện có: **khoanh vùng cực mượt không lưu file ảnh chụp, không cần API key, hỗ trợ dịch đè trực tiếp tại chỗ (AR Overlay), tự nhận diện bố cục khung chat (Telegram/Discord/Slack), dịch đảo thông minh Việt ⇄ Anh, OCR offline và phát âm TTS tích hợp sẵn.**
+# ✦ SnapTranslate — Smooth RAM-Only Screen Region Translator (Windows & Android)
+
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20Android%208%2B-0EA5E9?style=flat-square)
+![Python](https://img.shields.io/badge/Windows-Python%203.10%2B%20%7C%20PySide6-38BDF8?style=flat-square)
+![Kotlin](https://img.shields.io/badge/Android-Kotlin%20%7C%20ML%20Kit%20Offline-22C55E?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-64748B?style=flat-square)
+
+**SnapTranslate** is a free, open-source, zero-API-key screen region translator for **Windows PC** and **Android**. Drag a smooth translucent box over any text on your screen—manga, games, videos, chat apps, PDFs, or unselectable UI—and get instant translations **without saving a single screenshot file to disk or gallery**.
 
 ---
 
-## Tại sao tạo SnapTranslate? (Những điểm tối ưu hơn công cụ hiện có)
+## Why SnapTranslate?
 
-| Tính năng | Pot / Capture2Text | OverTranslate / Translumo | **SnapTranslate v2.0** |
+Most screen translators force awkward trade-offs: clunky API key setups, screen-freeze lag, separate boxes that cover what you're reading, or mangled chat transcripts. SnapTranslate focuses on speed, visual polish, and out-of-the-box usability:
+
+| Feature | Pot / Capture2Text | OverTranslate / Translumo | **SnapTranslate v2.0** |
 |---|:---:|:---:|:---:|
-| Dùng ngay **không cần API key** | Cần cấu hình thêm cho dịch/OCR tốt | Thường cần chọn/tải thêm model | **Sẵn dùng 100% miễn phí** |
-| **Không lưu ảnh chụp** (thuần RAM) | Có | Có | **Thuần RAM 100%, tự hủy ngay** |
-| **Lớp phủ live không đóng băng** + bấm `Space` để đóng băng tức thì | Đóng băng màn hình | Chỉ 1 chế độ | **Cả 2 chế độ chuyển đổi bằng `Space`** |
-| **Dịch đè tại chỗ (In-Place AR)** tự lấy màu nền & tương phản WCAG | Không / hạn chế | Có (chủ yếu khung chữ nhật) | **Có cả Windows (`Alt+Z`) & Android** |
-| **Tự nhận diện hội thoại Chat** (Telegram/Discord/Slack: tách tên màu, reply, giờ, lọc avatar) | Không | Không | **Có (render thẻ chat phân màu đẹp)** |
-| **Dịch đảo thông minh Việt ⇄ Anh** (khoanh tiếng Việt tự dịch sang Anh) | Không mặc định | Không | **Bật sẵn, hoạt động cả Windows & Android** |
-| **Tự đổi phím tắt tránh trùng** khi app khác chiếm sẵn | Báo lỗi thủ công | Báo lỗi thủ công | **Tự chuyển sang phím dự phòng trống** |
-| **Đa nền tảng Windows + Android** chung trải nghiệm | Chủ yếu Desktop | Chỉ Windows | **Windows Desktop + Native Android Kotlin** |
+| **Zero API keys** required out of the box | Extra setup for best OCR/MT | Often requires extra models | **Ready immediately, 100% free** |
+| **Pure RAM capture** (no screenshot files saved) | Yes | Yes | **100% in-RAM, discarded immediately** |
+| **Non-freezing live overlay** + instant `Space` freeze | Freezes screen | Single mode | **Live by default + `Space` freeze toggle** |
+| **In-Place AR Overlay** with local WCAG background color matching | No / limited | Basic boxes | **Windows (`Alt+Z`) & Android** |
+| **Chat Layout Parser** (Telegram / Discord / Slack colored senders, replies, timestamps, avatar filter) | No | No | **Built-in color-coded chat cards** |
+| **Docked Scrollable Live Frame** (zero viewport jump, zero self-capture loop) | No | Can overlap source | **Locked capture box + side-by-side panel** |
+| **Smart Auto-Flip** (automatically reverses language when source matches target) | Off / manual | No | **Enabled on Windows & Android** |
+| **Cross-platform** (Windows PC + Native Android) | Desktop-first | Windows only | **Windows Desktop + Native Android Kotlin** |
 
 ---
 
-## Kiến trúc tổng thể
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    A["Khoanh vùng màn hình (Live / Freeze)"] --> B["Đọc pixel thuần RAM\n(mss Win32 / MediaProjection Android)"]
-    B --> C{"Kiểm tra vùng bảo vệ\n(DRM / FLAG_SECURE)"}
-    C -- "Khung đen" --> D["Thông báo rõ cho người dùng"]
-    C -- "Hợp lệ" --> E["OCR Offline Cục Bộ\n(RapidOCR + WinRT OCR / ML Kit v2)"]
-    E --> F["Phân tích bố cục\n(Chat Bubble / Khối văn bản + màu nền WCAG)"]
-    F --> G["Dịch đa nguồn + Auto-Flip VI⇄EN\n(Google Translate + MyMemory + Cache)"]
-    G --> H["Hiển thị mượt\n(Thẻ nổi / Dịch đè AR / Khung Live / TTS / Lịch sử)"]
+    A["Region Selection Overlay\n(Live or Space Freeze)"] --> B["Pure RAM Pixel Capture\n(Win32 mss / Android MediaProjection)"]
+    B --> C{"Protected Window Check\n(DRM / FLAG_SECURE)"}
+    C -- "Black Frame" --> D["Clear User Notice"]
+    C -- "Normal Frame" --> E["Local Offline OCR\n(RapidOCR + WinRT OCR / ML Kit v2)"]
+    E --> F["Layout & Color Analysis\n(Chat Bubbles / Per-Block WCAG Colors)"]
+    F --> G["Multi-Endpoint Translator + Auto-Flip\n(Google Translate + MyMemory + LRU Cache)"]
+    G --> H["Fluent Glass Card / In-Place AR /\nDocked Live Panel / TTS / Local History"]
 ```
 
 ---
 
-## 1. Phiên bản Windows PC (`app/`, `main.py`)
+## 1. Windows Desktop (`app/`, `main.py`)
 
-### Tính năng chính
-- **`Alt + X` — Khoanh vùng dịch nhanh (Thẻ nổi Fluent Glass)**: Kéo khoanh mượt trên mọi màn hình (chuẩn pixel ở mọi tỷ lệ DPI 100%/125%/150%/200% và đa màn hình).
-- **`Alt + Z` — Dịch đè trực tiếp tại chỗ (In-Place AR Overlay)**: Tự đo màu nền cục bộ từng khối chữ, tính độ tương phản WCAG và vẽ bản dịch đè khít lên chữ gốc (rất hợp đọc manga, web, phần mềm nước ngoài).
-- **`Alt + W` — Khung dịch trực tiếp (Live Pin Frame)**: Khung trong suốt có thể kéo/co giãn đặt lên phụ đề video hoặc hội thoại game; chỉ OCR & dịch lại khi pixel thay đổi (~0% CPU khi chữ đứng yên).
-- **`Alt + C` — OCR Copy nhanh**: Khoanh vùng để lấy chữ gốc và copy ngay vào clipboard (nhanh & đa ngôn ngữ hơn PowerToys Text Extractor).
-- **Nhấn `Space` khi đang khoanh**: Đóng băng/mở băng khung hình ngay trong RAM để khoanh phụ đề đang chạy mà không lưu ảnh.
-- **Tự nhận diện khung Chat (Telegram, Discord, Slack)**: Tự tách tên người gửi giữ đúng màu, lọc chữ cái avatar cột trái, giữ trích dẫn reply và giờ gửi thành các thẻ hội thoại gọn gàng.
-- **OCR kép offline + tăng cường nền tối**: Kết hợp **RapidOCR (PaddleOCR ONNX)** (Anh/Trung/UI) và **Windows WinRT OCR** (~30ms), tự đảo tương phản khi gặp phụ đề nền tối.
-- **Phát âm TTS 1 chạm (`🔊`)**: Nghe đọc cả bản dịch lẫn văn bản gốc (hỗ trợ Tiếng Việt, Anh, Nhật, Trung, Hàn... kèm dự phòng Windows SAPI offline).
-- **Lịch sử dịch cục bộ (`📜`)**: Lưu bằng SQLite tại máy (`history.db`, chỉ lưu chữ), tìm kiếm tức thì và copy 1 chạm.
-- **Khởi động cùng Windows**: Bật/tắt 1 chạm trong Cài đặt (không cần quyền Admin).
+### Key Features
+- **`Alt + X` — Instant Region Translate (Floating Fluent Card):** Smooth translucent cutout overlay across multi-monitor & mixed-DPI setups (100% / 125% / 150% / 200%) with pixel-exact Win32 coordinate mapping.
+- **`Alt + Z` — In-Place AR Overlay:** Samples each text block's local background color, picks a high-contrast WCAG foreground color, and renders auto-fitted translated pills directly over the original text.
+- **`Alt + W` — Live Pin Frame (Side-by-Side / Docked):** Locks a transparent capture rectangle over subtitles, games, or live chats while displaying scrollable translations in a docked companion panel—zero layout jumping and zero self-capture feedback loops.
+- **`Alt + C` — Fast OCR Copy:** Drag any region to extract and copy text directly to the clipboard.
+- **Press `Space` while snipping:** Instantly freeze/unfreeze moving video subtitles or tooltips purely in RAM.
+- **Chat Conversation Parser:** Automatically recognizes Telegram, Discord, and Slack chats—preserving colored usernames, reply quotes, and timestamps while filtering left-gutter avatar initials and `edited` tags.
+- **Hybrid Offline OCR + Dark-Mode Boost:** Combines **RapidOCR (PaddleOCR ONNX)** and **Windows WinRT OCR** (~30ms) with automatic contrast enhancement / inversion for dark subtitles and terminals.
+- **Built-in TTS (`🔊`), Searchable SQLite History (`📜`), Smart Auto-Flip, Auto-Fallback Hotkeys, and 1-Click Windows Startup.**
 
-### Cài đặt & Chạy trên Windows
-Yêu cầu: **Windows 10/11** và **Python 3.10+**.
+### Installation & Usage (Windows 10/11)
+Requirements: **Windows 10/11** and **Python 3.10+**.
 
 ```powershell
 git clone https://github.com/ttamng97/SnapTranslate.git
@@ -58,45 +67,48 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-- Chạy ẩn gọn dưới khay hệ thống (không hiện cửa sổ console): nháy đúp **`Run_SnapTranslate.vbs`**.
-- Chạy kèm log debug: **`Run_SnapTranslate_Debug.bat`**.
-- Chạy kiểm thử tự động:
+- **Silent Tray Launch (no console window):** double-click **`Run_SnapTranslate.vbs`**
+- **Debug Console Launch:** run **`Run_SnapTranslate_Debug.bat`**
+- **Run Automated Test Suite:**
   ```powershell
   .\.venv\Scripts\python.exe tests\test_core.py
   ```
 
+> **Tip:** Right-click the **`文`** icon in the Windows System Tray to open **Settings** (customize hotkeys, target/secondary languages, OCR engine, live refresh rate, and autostart) or **History**.
+
 ---
 
-## 2. Phiên bản Android (`android/`)
+## 2. Android App (`android/`)
 
-Ứng dụng gốc viết bằng **Kotlin + Material 3**, tối ưu cho Android 8.0 – Android 14+ (`minSdk 26`, `targetSdk 34`).
+A lightweight native **Kotlin + Material 3** companion app targeting Android 8.0 – Android 14+ (`minSdk 26`, `targetSdk 34`).
 
-### Tính năng chính
-- **Bong bóng dịch nổi (`文`)**: Kéo thả tự bám mép màn hình, tự mờ 46% khi không dùng để không che nội dung.
-- **Quick Settings Tile**: Kéo thanh thông báo xuống bấm 1 chạm để bật/tắt bong bóng dịch bất cứ lúc nào.
-- **Chụp 1 khung hình thuần RAM qua `MediaProjection`**: Tương thích chuẩn Android 14 (`foregroundServiceType="mediaProjection"`), cắt đúng vùng khoanh trong RAM rồi giải phóng `Bitmap` ngay — **không lưu bất kỳ ảnh nào vào Thư viện ảnh**.
-- **OCR 100% Offline bằng Google ML Kit v2**: Tích hợp sẵn 4 bộ nhận diện ngay trên máy: **Latin (Anh/Việt/Pháp/Đức)**, **Trung (Chinese)**, **Nhật (Japanese)**, **Hàn (Korean)**.
-- **2 chế độ hiển thị**:
-  - **Thẻ dịch nổi Material Glass**: Hiện gọn gần vùng khoanh, có Copy, Nghe đọc (Android `TextToSpeech`), Xem văn bản gốc, nút chuyển nhanh sang Dịch đè.
-  - **Dịch đè tại chỗ (In-Place AR Overlay)**: Tự lấy màu nền pixel từ khung hình RAM và vẽ bản dịch đè lên từng khối chữ gốc; chạm màn hình để đóng.
-- **Dịch đảo thông minh Việt ⇄ Anh** & **Lịch sử dịch cục bộ** ngay trong giao diện chính.
+### Key Features
+- **Edge-Snapping Floating Bubble (`文`) & Quick Settings Tile:** Draggable overlay bubble that auto-dims when idle; tap once to drag-select any screen region over manga, games, browsers, or PDFs.
+- **Android 14 Compliant RAM-Only Capture:** Uses official `MediaProjection` (`foregroundServiceType="mediaProjection"`) to grab a single frame in memory, crop strictly to your dragged box, and immediately recycle the bitmap—**zero images written to device storage or gallery**.
+- **100% Offline Multi-Script OCR (Google ML Kit v2):** Bundles **Latin, Chinese, Japanese, and Korean** on-device recognizers directly inside the APK.
+- **Two Display Modes:**
+  - **Floating Material Glass Card** with Copy, Android `TextToSpeech` playback, expandable original text, and 1-tap switch to In-Place mode.
+  - **In-Place AR Overlay** painting color-matched translated pills directly over each recognized block on screen (tap anywhere to dismiss).
+- **Smart Auto-Flip** & **Local Translation History** right inside the main app.
 
-### Cài đặt & Build Android
-- Tải file **`.apk`** trực tiếp tại mục **Releases** (hoặc **Actions → Android APK Build**) của repository này để cài thử ngay trên điện thoại.
-- Hoặc tự build bằng Android Studio / Gradle (JDK 17, Android SDK 34):
+### Download & Build (Android)
+- **Quick Install:** Download the pre-built **`SnapTranslate-Android-v2.0.0.apk`** directly from [GitHub Releases](https://github.com/ttamng97/SnapTranslate/releases).
+- **Build from Source** (JDK 17 + Android SDK 34):
   ```bash
   cd android
   ./gradlew testDebugUnitTest assembleDebug
   ```
-  File APK đầu ra: `android/app/build/outputs/apk/debug/app-debug.apk`.
+  Output APK: `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ---
 
-## Quyền riêng tư & Giới hạn kỹ thuật (DRM / Chống chụp)
-- **Không lưu ảnh chụp màn hình**: Cả Windows lẫn Android chỉ xử lý vùng ảnh tạm trên RAM và hủy ngay sau khi OCR xong.
-- **Tôn trọng cơ chế bảo vệ hệ điều hành**: Ứng dụng chỉ dùng các API hợp lệ của hệ điều hành (`mss`/GDI trên Windows, `MediaProjection` trên Android). Các cửa sổ bật bảo vệ chống chụp hoặc DRM (`WDA_EXCLUDEFROMCAPTURE`, `FLAG_SECURE`, HDCP/Widevine như app ngân hàng, Netflix, phần mềm thi cử) sẽ trả về vùng đen và ứng dụng sẽ thông báo rõ — **không** can thiệp hay vượt qua lớp bảo vệ của hệ điều hành.
+## Privacy & OS Security / DRM Notice
+
+- **Zero Saved Screenshots:** Both Windows and Android versions process region pixels strictly in volatile RAM and discard them immediately after OCR. Local history stores plain text only.
+- **Respects OS Capture Protections:** SnapTranslate relies exclusively on documented OS APIs (`mss`/GDI on Windows, `MediaProjection` on Android). Windows or apps protected by DRM/HDCP or OS capture flags (`WDA_EXCLUDEFROMCAPTURE`, `FLAG_SECURE`, such as banking apps, proctoring software, or DRM streaming) will return a black frame by design, and SnapTranslate notifies the user clearly—it never hooks, injects, or bypasses OS security boundaries.
 
 ---
 
-## Giấy phép
-Phát hành theo giấy phép **MIT** — xem chi tiết tại [LICENSE](LICENSE).
+## License
+
+Released under the [MIT License](LICENSE).
