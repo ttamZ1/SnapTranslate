@@ -1,4 +1,4 @@
-package com.ttamng97.snaptranslate.ui
+package com.ttamz1.snaptranslate.ui
 
 import android.app.Activity
 import android.content.Context
@@ -8,7 +8,7 @@ import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.ttamng97.snaptranslate.service.FloatingTranslateService
+import com.ttamz1.snaptranslate.service.FloatingTranslateService
 
 /**
  * Transparent helper activity launched from the Quick Settings Tile to request MediaProjection.

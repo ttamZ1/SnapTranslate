@@ -1,4 +1,4 @@
-package com.ttamng97.snaptranslate.overlay
+package com.ttamz1.snaptranslate.overlay
 
 import android.content.Context
 import android.graphics.Canvas

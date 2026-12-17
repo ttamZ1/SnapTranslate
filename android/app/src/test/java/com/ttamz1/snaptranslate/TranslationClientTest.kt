@@ -1,6 +1,6 @@
-package com.ttamng97.snaptranslate
+package com.ttamz1.snaptranslate
 
-import com.ttamng97.snaptranslate.core.TranslationClient
+import com.ttamz1.snaptranslate.core.TranslationClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue

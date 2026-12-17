@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.ttamng97.snaptranslate"
+    namespace = "com.ttamz1.snaptranslate"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.ttamng97.snaptranslate"
+        applicationId = "com.ttamz1.snaptranslate"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

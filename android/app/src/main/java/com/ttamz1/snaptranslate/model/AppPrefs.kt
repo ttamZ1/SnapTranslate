@@ -1,4 +1,4 @@
-package com.ttamng97.snaptranslate.model
+package com.ttamz1.snaptranslate.model
 
 import android.content.Context
 import org.json.JSONArray

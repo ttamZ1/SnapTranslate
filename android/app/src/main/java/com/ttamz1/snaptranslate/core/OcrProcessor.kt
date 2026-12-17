@@ -1,4 +1,4 @@
-package com.ttamng97.snaptranslate.core
+package com.ttamz1.snaptranslate.core
 
 import android.graphics.Bitmap
 import android.graphics.Color

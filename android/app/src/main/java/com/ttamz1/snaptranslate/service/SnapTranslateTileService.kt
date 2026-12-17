@@ -1,12 +1,12 @@
-package com.ttamng97.snaptranslate.service
+package com.ttamz1.snaptranslate.service
 
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.ttamng97.snaptranslate.ui.MainActivity
-import com.ttamng97.snaptranslate.ui.ProjectionPermissionActivity
+import com.ttamz1.snaptranslate.ui.MainActivity
+import com.ttamz1.snaptranslate.ui.ProjectionPermissionActivity
 
 /**
  * Android Quick Settings tile to toggle the floating translation bubble in 1 tap.

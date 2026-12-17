@@ -1,4 +1,4 @@
-package com.ttamng97.snaptranslate.service
+package com.ttamz1.snaptranslate.service
 
 import android.app.Activity
 import android.app.Notification
@@ -29,15 +29,15 @@ import android.view.WindowManager
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
-import com.ttamng97.snaptranslate.R
-import com.ttamng97.snaptranslate.core.OcrProcessor
-import com.ttamng97.snaptranslate.core.ScreenRegionCapturer
-import com.ttamng97.snaptranslate.core.TranslationClient
-import com.ttamng97.snaptranslate.model.AppPrefs
-import com.ttamng97.snaptranslate.overlay.InPlaceOverlayView
-import com.ttamng97.snaptranslate.overlay.InPlaceTranslatedBlock
-import com.ttamng97.snaptranslate.overlay.RegionSelectOverlayView
-import com.ttamng97.snaptranslate.ui.MainActivity
+import com.ttamz1.snaptranslate.R
+import com.ttamz1.snaptranslate.core.OcrProcessor
+import com.ttamz1.snaptranslate.core.ScreenRegionCapturer
+import com.ttamz1.snaptranslate.core.TranslationClient
+import com.ttamz1.snaptranslate.model.AppPrefs
+import com.ttamz1.snaptranslate.overlay.InPlaceOverlayView
+import com.ttamz1.snaptranslate.overlay.InPlaceTranslatedBlock
+import com.ttamz1.snaptranslate.overlay.RegionSelectOverlayView
+import com.ttamz1.snaptranslate.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -585,8 +585,8 @@ class FloatingTranslateService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        const val ACTION_START = "com.ttamng97.snaptranslate.ACTION_START"
-        const val ACTION_STOP = "com.ttamng97.snaptranslate.ACTION_STOP"
+        const val ACTION_START = "com.ttamz1.snaptranslate.ACTION_START"
+        const val ACTION_STOP = "com.ttamz1.snaptranslate.ACTION_STOP"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         private const val CHANNEL_ID = "snap_translate_bubble"

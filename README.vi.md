@@ -34,7 +34,7 @@
 
 ### Cài đặt & chạy nhanh
 ```powershell
-git clone https://github.com/ttamng97/SnapTranslate.git
+git clone https://github.com/ttamZ1/SnapTranslate.git
 cd SnapTranslate
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -50,7 +50,7 @@ python -m venv .venv
 - Đọc 1 khung hình thuần RAM qua `MediaProjection` chuẩn Android 14 (không lưu ảnh vào Thư viện).
 - Tích hợp sẵn **4 bộ OCR offline Google ML Kit v2** (Latin / Trung / Nhật / Hàn).
 - Hỗ trợ **Thẻ nổi**, **Dịch đè tại chỗ (AR Overlay)**, **TTS**, **Dịch đảo thông minh** và **Lịch sử cục bộ**.
-- Tải file **APK** trực tiếp trong mục [Releases](https://github.com/ttamng97/SnapTranslate/releases).
+- Tải file **APK** trực tiếp trong mục [Releases](https://github.com/ttamZ1/SnapTranslate/releases).
 
 ---
 

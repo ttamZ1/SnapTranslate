@@ -1,4 +1,4 @@
-package com.ttamng97.snaptranslate.ui
+package com.ttamz1.snaptranslate.ui
 
 import android.Manifest
 import android.app.Activity
@@ -22,10 +22,10 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.ttamng97.snaptranslate.R
-import com.ttamng97.snaptranslate.databinding.ActivityMainBinding
-import com.ttamng97.snaptranslate.model.AppPrefs
-import com.ttamng97.snaptranslate.service.FloatingTranslateService
+import com.ttamz1.snaptranslate.R
+import com.ttamz1.snaptranslate.databinding.ActivityMainBinding
+import com.ttamz1.snaptranslate.model.AppPrefs
+import com.ttamz1.snaptranslate.service.FloatingTranslateService
 
 class MainActivity : AppCompatActivity() {
 

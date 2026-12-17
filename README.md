@@ -61,7 +61,7 @@ flowchart LR
 Requirements: **Windows 10/11** and **Python 3.10+**.
 
 ```powershell
-git clone https://github.com/ttamng97/SnapTranslate.git
+git clone https://github.com/ttamZ1/SnapTranslate.git
 cd SnapTranslate
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -92,7 +92,7 @@ A lightweight native **Kotlin + Material 3** companion app targeting Android 8.0
 - **Smart Auto-Flip** & **Local Translation History** right inside the main app.
 
 ### Download & Build (Android)
-- **Quick Install:** Download the pre-built **`SnapTranslate-Android-v2.0.0.apk`** directly from [GitHub Releases](https://github.com/ttamng97/SnapTranslate/releases).
+- **Quick Install:** Download the pre-built **`SnapTranslate-Android-v2.0.0.apk`** directly from [GitHub Releases](https://github.com/ttamZ1/SnapTranslate/releases).
 - **Build from Source** (JDK 17 + Android SDK 34):
   ```bash
   cd android
