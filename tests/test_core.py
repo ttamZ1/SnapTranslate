@@ -1,0 +1,248 @@
+"""Automated verification suite for SnapTranslate v2.0 core + UI components."""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from app.capture import (
+    CaptureRegion,
+    capture_region_image,
+    get_virtual_desktop_bounds,
+    is_solid_black_frame,
+)
+from app.chat_parser import OcrBox, format_chat_html, format_chat_plain, parse_chat_layout
+from app.config import AppConfig
+from app.history import TranslationHistory
+from app.hotkeys import parse_hotkey
+from app.ocr import HybridOcrEngine, _smart_join_lines
+from app.translator import TranslatorService
+from app.tts import TtsSpeaker
+
+
+def _make_text_image(
+    text: str,
+    font_name: str = "segoeui.ttf",
+    size: int = 34,
+    bg=(255, 255, 255),
+    fg=(15, 23, 42),
+) -> Image.Image:
+    img = Image.new("RGB", (720, 140), color=bg)
+    draw = ImageDraw.Draw(img)
+    font = None
+    for candidate in (
+        f"C:/Windows/Fonts/{font_name}",
+        "C:/Windows/Fonts/segoeui.ttf",
+        "C:/Windows/Fonts/msyh.ttc",
+    ):
+        if os.path.exists(candidate):
+            try:
+                font = ImageFont.truetype(candidate, size)
+                break
+            except Exception:
+                pass
+    if font is None:
+        font = ImageFont.load_default()
+    draw.text((28, 42), text, fill=fg, font=font)
+    return img
+
+
+def test_capture_and_black_detection() -> None:
+    bounds = get_virtual_desktop_bounds()
+    assert bounds.width > 0 and bounds.height > 0
+    sample = capture_region_image(CaptureRegion(bounds.left + 10, bounds.top + 10, 80, 40))
+    assert sample.size == (80, 40)
+
+    assert is_solid_black_frame(Image.new("RGB", (100, 50), color=(0, 0, 0))) is True
+    assert is_solid_black_frame(Image.new("RGB", (100, 50), color=(240, 240, 240))) is False
+    print("[PASS] In-memory screen capture & black-frame detection")
+
+
+def test_smart_line_merging() -> None:
+    merged = _smart_join_lines([
+        (10, 20, "Smooth screen trans-"),
+        (34, 20, "lation works well."),
+        (95, 20, "Second paragraph."),
+    ])
+    assert merged == "Smooth screen translation works well.\nSecond paragraph.", merged
+
+    cjk = _smart_join_lines([(10, 24, "今天天气"), (36, 24, "非常好")])
+    assert cjk == "今天天气非常好", cjk
+    print("[PASS] Smart OCR line & paragraph merging")
+
+
+def test_ocr_blocks_and_dark_mode() -> None:
+    engine = HybridOcrEngine()
+    win_langs = engine.available_winocr_languages()
+    print(f"       Available Windows OCR languages: {win_langs}")
+
+    # Light mode English + block bounding box + color sampling
+    en_img = _make_text_image("Hello world, smooth screen translation!", "segoeui.ttf", 32)
+    rapid_res = engine.recognize(en_img, preferred_engine="rapidocr")
+    print(f"       RapidOCR EN -> '{rapid_res.text}' (blocks={len(rapid_res.blocks)})")
+    assert "hello" in rapid_res.text.lower() and rapid_res.blocks
+    # Light background sampled -> dark foreground text selected
+    assert rapid_res.blocks[0].bg_rgb[0] > 200 and rapid_res.blocks[0].fg_rgb[0] < 50
+
+    # Dark mode UI subtitle test (light text on dark background)
+    dark_img = _make_text_image(
+        "Dark mode subtitle OCR works", "segoeui.ttf", 32, bg=(18, 22, 32), fg=(235, 240, 248)
+    )
+    dark_res = engine.recognize(dark_img, preferred_engine="rapidocr")
+    print(f"       Dark-mode   -> '{dark_res.text}' (bg={dark_res.blocks[0].bg_rgb if dark_res.blocks else None})")
+    assert "dark" in dark_res.text.lower() and dark_res.blocks
+    assert dark_res.blocks[0].bg_rgb[0] < 60 and dark_res.blocks[0].fg_rgb[0] > 200
+
+    # Chinese OCR
+    zh_img = _make_text_image("你好世界，屏幕翻译工具", "msyh.ttc", 36)
+    zh_res = engine.recognize(zh_img, preferred_engine="rapidocr")
+    print(f"       RapidOCR ZH -> '{zh_res.text}'")
+    assert "你好" in zh_res.text or "翻译" in zh_res.text
+
+    if win_langs:
+        win_res = engine.recognize(en_img, preferred_engine="winocr")
+        assert "hello" in win_res.text.lower() and win_res.blocks
+    print("[PASS] Per-block OCR, WCAG color sampling, dark-mode & WinRT OCR")
+
+
+def test_translator_and_auto_flip() -> None:
+    tr = TranslatorService()
+    try:
+        res_en = tr.translate(
+            "Smooth screen translation works great.",
+            target_lang="vi",
+            smart_auto_flip=True,
+            secondary_lang="en",
+        )
+        print(f"       EN->VI: '{res_en.translated_text}' [{res_en.detected_source}->{res_en.target_lang}]")
+        assert res_en.translated_text and res_en.target_lang == "vi" and not res_en.auto_flipped
+
+        # Smart Auto-Flip: Vietnamese input with target='vi' automatically flips to 'en'!
+        res_flip = tr.translate(
+            "Xin chào, công cụ dịch màn hình rất mượt mà.",
+            target_lang="vi",
+            smart_auto_flip=True,
+            secondary_lang="en",
+        )
+        print(f"       VI=>EN (Auto-Flip): '{res_flip.translated_text}' [flipped={res_flip.auto_flipped}]")
+        assert res_flip.auto_flipped is True and res_flip.target_lang == "en"
+        assert "hello" in res_flip.translated_text.lower() or "smooth" in res_flip.translated_text.lower()
+
+        res_zh = tr.translate("你好世界", target_lang="vi")
+        assert res_zh.translated_text
+        print("[PASS] Live translation, Smart VI<->EN auto-flip & LRU cache")
+    finally:
+        tr.close()
+
+
+def test_history_store() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Path(tmp) / "test_history.db"
+        hist = TranslationHistory(db_path=db)
+        hist.add("en", "vi", "Hello world", "Xin chào thế giới", "RapidOCR")
+        hist.add("en", "vi", "Hello world", "Xin chào thế giới", "RapidOCR")  # dedup consecutive
+        hist.add("ja", "vi", "こんにちは", "Xin chào", "WinOCR")
+        all_items = hist.search()
+        assert len(all_items) == 2
+        found = hist.search("thế giới")
+        assert len(found) == 1 and found[0].original_text == "Hello world"
+        hist.clear()
+        assert hist.search() == []
+    print("[PASS] Local SQLite history storage, dedup & search")
+
+
+def test_hotkeys_and_ui_smoke() -> None:
+    for combo in ("Alt+X", "Alt+Z", "Alt+W", "Alt+C", "Ctrl+Shift+D"):
+        mods, vk = parse_hotkey(combo)
+        assert mods > 0 and vk > 0
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QApplication
+
+    from app.ui.history_dialog import HistoryDialog
+    from app.ui.inplace_overlay import InPlaceOverlay, RenderedBlock
+    from app.ui.live_frame import LiveTranslateFrame
+    from app.ui.result_popup import ResultPopup
+    from app.ui.settings_dialog import SettingsDialog
+    from app.ui.snip_overlay import SnipOverlay
+    from app.ui.tray_app import build_tray_icon
+
+    app = QApplication.instance() or QApplication([])
+    cfg = AppConfig()
+    ocr = HybridOcrEngine()
+    translator = TranslatorService()
+    tts = TtsSpeaker()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        hist = TranslationHistory(db_path=Path(tmp) / "ui_hist.db")
+        hist.add("en", "vi", "Hello", "Xin chào", "RapidOCR")
+
+        assert not build_tray_icon().isNull()
+        overlay = SnipOverlay()
+        popup = ResultPopup(target_lang=cfg.target_lang)
+        popup.show_result(
+            original_text="Hello world",
+            translated_text="Xin chào thế giới",
+            detected_source="en",
+            target_lang="vi",
+            ocr_engine="RapidOCR",
+            elapsed_ms=210,
+            has_inplace_blocks=True,
+        )
+        inplace = InPlaceOverlay()
+        inplace.show_blocks(
+            QRect(100, 100, 400, 120),
+            [RenderedBlock(10, 10, 200, 40, "Xin chào thế giới", "Hello world", (15, 23, 42), (248, 250, 252))],
+            "Xin chào thế giới",
+        )
+        inplace.hide()
+        live = LiveTranslateFrame(cfg, ocr, translator)
+        hist_dlg = HistoryDialog(hist, tts)
+        settings = SettingsDialog(cfg, winocr_langs=["en-US"])
+        assert all(w is not None for w in (overlay, popup, inplace, live, hist_dlg, settings))
+
+    translator.close()
+    app.quit()
+    print("[PASS] Hotkeys & all PySide6 v2.0 UI components smoke test")
+
+
+def test_chat_layout_and_translation() -> None:
+    boxes = [
+        OcrBox(10, 14, 34, 36, "AL", fg_rgb=(255, 255, 255), bg_rgb=(220, 70, 80), bg_sat=0.68, bg_chroma=150),
+        OcrBox(56, 10, 140, 28, "Alice", fg_rgb=(80, 180, 255), bg_rgb=(24, 37, 51), fg_sat=0.68, fg_chroma=175),
+        OcrBox(56, 32, 320, 52, "Are you ready for the release?", fg_rgb=(240, 240, 240), bg_rgb=(24, 37, 51)),
+        OcrBox(330, 34, 390, 50, "10:15 AM", fg_rgb=(140, 150, 165), bg_rgb=(24, 37, 51)),
+        OcrBox(56, 76, 120, 94, "Bob", fg_rgb=(110, 230, 140), bg_rgb=(24, 37, 51), fg_sat=0.52, fg_chroma=120),
+        OcrBox(56, 98, 280, 118, "Yes, shipping tonight!", fg_rgb=(240, 240, 240), bg_rgb=(24, 37, 51)),
+        OcrBox(290, 100, 355, 116, "10:16 AM", fg_rgb=(140, 150, 165), bg_rgb=(24, 37, 51)),
+    ]
+    msgs = parse_chat_layout(boxes)
+    assert len(msgs) == 2 and msgs[0].sender == "Alice" and msgs[1].sender == "Bob"
+    tr = TranslatorService()
+    try:
+        translated_msgs, detected, _ = tr.translate_chat_messages(msgs, target_lang="vi")
+        plain = format_chat_plain(translated_msgs, translated=True)
+        html_out = format_chat_html(translated_msgs)
+        assert "Alice" in plain and "Bob" in plain and "<table" in html_out
+        print(f"[PASS] Chat bubble layout detection & parallel translation ({detected}->vi)")
+    finally:
+        tr.close()
+
+
+if __name__ == "__main__":
+    test_capture_and_black_detection()
+    test_smart_line_merging()
+    test_ocr_blocks_and_dark_mode()
+    test_translator_and_auto_flip()
+    test_chat_layout_and_translation()
+    test_history_store()
+    test_hotkeys_and_ui_smoke()
+    print("\nALL WINDOWS v2.0 TESTS PASSED!")

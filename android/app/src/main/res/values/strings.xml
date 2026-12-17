@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SnapTranslate</string>
+    <string name="notif_channel_name">Bong bóng dịch nổi</string>
+    <string name="notif_title">SnapTranslate đang sẵn sàng</string>
+    <string name="notif_text">Chạm bong bóng 文 trên màn hình để khoanh vùng dịch (không lưu ảnh).</string>
+</resources>

@@ -1,0 +1,28 @@
+# Python / Windows Desktop
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+config.json
+history.db
+*.log
+
+# Android / Gradle
+android/local.properties
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/*.iml
+android/captures/
+android/.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
