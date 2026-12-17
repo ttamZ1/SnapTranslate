@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import colorsys
 import io
+import os
 import re
 import threading
 from dataclasses import dataclass, field
 from typing import Optional
 
+import cv2
 import numpy as np
 from PIL import Image, ImageEnhance, ImageOps
 
@@ -264,6 +267,49 @@ def _to_orig_box(
     return ox, oy, ow_box, oh_box
 
 
+class _PerceptualBoxCache:
+    """Fast vectorized perceptual OCR crop cache (tolerates +-2px DBNet jitter on scroll)."""
+
+    def __init__(self, max_entries: int = 240) -> None:
+        self._max = max_entries
+        self._lock = threading.Lock()
+        self._vecs: deque[np.ndarray] = deque(maxlen=max_entries)
+        self._ratios: deque[float] = deque(maxlen=max_entries)
+        self._vals: deque[tuple[str, float]] = deque(maxlen=max_entries)
+
+    @staticmethod
+    def signature(crop_bgr: np.ndarray) -> tuple[np.ndarray, float]:
+        h, w = crop_bgr.shape[:2]
+        ratio = w / max(1.0, float(h))
+        gray = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2GRAY) if crop_bgr.ndim == 3 else crop_bgr
+        # Light 3x3 blur absorbs +-2px DBNet box boundary jitter when scrolling
+        blurred = cv2.GaussianBlur(gray, (3, 3), 0)
+        small = cv2.resize(blurred, (24, 10), interpolation=cv2.INTER_AREA).astype(np.float32)
+        return small.reshape(-1), ratio
+
+    def lookup(self, vec: np.ndarray, ratio: float) -> tuple[str, float] | None:
+        with self._lock:
+            if not self._vecs:
+                return None
+            mat = np.asarray(self._vecs, dtype=np.float32)
+            ratios = np.asarray(self._ratios, dtype=np.float32)
+            ratio_ok = np.abs(ratios - ratio) <= max(0.35, ratio * 0.16)
+            if not np.any(ratio_ok):
+                return None
+            diffs = np.mean(np.abs(mat - vec), axis=1)
+            diffs = np.where(ratio_ok, diffs, 999.0)
+            best_i = int(np.argmin(diffs))
+            if diffs[best_i] < 6.5:
+                return self._vals[best_i]
+            return None
+
+    def put(self, vec: np.ndarray, ratio: float, val: tuple[str, float]) -> None:
+        with self._lock:
+            self._vecs.append(vec)
+            self._ratios.append(ratio)
+            self._vals.append(val)
+
+
 class HybridOcrEngine:
     """Thread-safe local OCR supporting RapidOCR (PaddleOCR ONNX) & Windows OCR."""
 
@@ -272,6 +318,7 @@ class HybridOcrEngine:
         self._rapid_engine = None
         self._rapid_error: Optional[str] = None
         self._winocr_langs: Optional[list[str]] = None
+        self._box_cache = _PerceptualBoxCache(max_entries=240)
 
     def available_winocr_languages(self) -> list[str]:
         if self._winocr_langs is not None:
@@ -294,7 +341,15 @@ class HybridOcrEngine:
             try:
                 from rapidocr_onnxruntime import RapidOCR
 
-                self._rapid_engine = RapidOCR()
+                # Physical-core thread count avoids HT contention in ONNX CPU GEMM;
+                # use_cls=False skips unnecessary 180-deg rotation network for upright desktop text.
+                phys_threads = min(6, max(2, (os.cpu_count() or 4) // 2))
+                self._rapid_engine = RapidOCR(
+                    use_cls=False,
+                    det_limit_side_len=640,
+                    rec_batch_num=12,
+                    intra_op_num_threads=phys_threads,
+                )
                 return self._rapid_engine
             except Exception as exc:
                 self._rapid_error = str(exc)
@@ -309,18 +364,32 @@ class HybridOcrEngine:
         image: Image.Image,
         preferred_engine: str = "auto",
         winocr_lang: str = "auto",
+        fast_live: bool = False,
     ) -> OcrResult:
         orig_rgb = image.convert("RGB")
-        prepared, scale, pad = _preprocess_for_ocr(orig_rgb, invert_dark=False)
+        if fast_live:
+            # Live mode avoids extra border padding & dark-retry overhead and uses Perceptual Box Cache
+            prepared, scale, pad = orig_rgb, 1.0, 0
+            if min(orig_rgb.size) < 56:
+                scale = 2.0
+                prepared = orig_rgb.resize(
+                    (orig_rgb.width * 2, orig_rgb.height * 2), Image.Resampling.BILINEAR
+                )
+            return self._dispatch(
+                orig_rgb, prepared, scale, pad, preferred_engine, winocr_lang, use_box_cache=True
+            )
 
-        result = self._dispatch(orig_rgb, prepared, scale, pad, preferred_engine, winocr_lang)
+        prepared, scale, pad = _preprocess_for_ocr(orig_rgb, invert_dark=False)
+        result = self._dispatch(
+            orig_rgb, prepared, scale, pad, preferred_engine, winocr_lang, use_box_cache=False
+        )
         if result.text:
             return result
 
         # Automatic dark-background retry: invert & boost contrast if normal pass found no text
         dark_prepared, dark_scale, dark_pad = _preprocess_for_ocr(orig_rgb, invert_dark=True)
         retry = self._dispatch(
-            orig_rgb, dark_prepared, dark_scale, dark_pad, preferred_engine, winocr_lang
+            orig_rgb, dark_prepared, dark_scale, dark_pad, preferred_engine, winocr_lang, use_box_cache=False
         )
         return retry if retry.text else result
 
@@ -332,16 +401,17 @@ class HybridOcrEngine:
         pad: int,
         preferred_engine: str,
         winocr_lang: str,
+        use_box_cache: bool = False,
     ) -> OcrResult:
         if preferred_engine == "winocr":
             res = self._run_winocr(orig_rgb, prepared, scale, pad, winocr_lang)
             if res.text:
                 return res
-            fb = self._run_rapidocr(orig_rgb, prepared, scale, pad)
+            fb = self._run_rapidocr(orig_rgb, prepared, scale, pad, use_box_cache=use_box_cache)
             return fb if fb.text else res
 
         if preferred_engine == "rapidocr":
-            res = self._run_rapidocr(orig_rgb, prepared, scale, pad)
+            res = self._run_rapidocr(orig_rgb, prepared, scale, pad, use_box_cache=use_box_cache)
             if res.text:
                 return res
             fb = self._run_winocr(orig_rgb, prepared, scale, pad, winocr_lang)
@@ -351,24 +421,65 @@ class HybridOcrEngine:
             res = self._run_winocr(orig_rgb, prepared, scale, pad, winocr_lang)
             if res.text:
                 return res
-            fb = self._run_rapidocr(orig_rgb, prepared, scale, pad)
+            fb = self._run_rapidocr(orig_rgb, prepared, scale, pad, use_box_cache=use_box_cache)
             return fb if fb.text else res
 
-        rapid = self._run_rapidocr(orig_rgb, prepared, scale, pad)
+        rapid = self._run_rapidocr(orig_rgb, prepared, scale, pad, use_box_cache=use_box_cache)
         if rapid.text:
             return rapid
         win = self._run_winocr(orig_rgb, prepared, scale, pad, winocr_lang)
         return win if win.text else rapid
 
     def _run_rapidocr(
-        self, orig_rgb: Image.Image, prepared: Image.Image, scale: float, pad: int
+        self,
+        orig_rgb: Image.Image,
+        prepared: Image.Image,
+        scale: float,
+        pad: int,
+        use_box_cache: bool = False,
     ) -> OcrResult:
         engine = self._get_rapidocr()
         if engine is None:
             return OcrResult(text="", engine="RapidOCR (unavailable)", confidence=0.0)
         try:
-            arr = np.array(prepared)
-            result, _ = engine(arr)
+            arr_rgb = np.array(prepared)
+            if use_box_cache and hasattr(engine, "text_det") and hasattr(engine, "text_rec"):
+                bgr = cv2.cvtColor(arr_rgb, cv2.COLOR_RGB2BGR)
+                dt_boxes, _ = engine.text_det(bgr)
+                if dt_boxes is None or len(dt_boxes) == 0:
+                    return OcrResult(text="", engine="RapidOCR", confidence=0.0)
+                dt_boxes = engine.sorted_boxes(dt_boxes)
+                crops = engine.get_crop_img_list(bgr, dt_boxes)
+                rec_results: list[tuple[str, float] | None] = [None] * len(crops)
+                miss_idx: list[int] = []
+                miss_crops: list[np.ndarray] = []
+                miss_sigs: list[tuple[np.ndarray, float]] = []
+
+                for i, crop in enumerate(crops):
+                    sig = self._box_cache.signature(crop)
+                    hit = self._box_cache.lookup(*sig)
+                    if hit is not None:
+                        rec_results[i] = hit
+                    else:
+                        miss_idx.append(i)
+                        miss_crops.append(crop)
+                        miss_sigs.append(sig)
+
+                if miss_crops:
+                    fresh, _ = engine.text_rec(miss_crops)
+                    for idx, sig, rr in zip(miss_idx, miss_sigs, fresh):
+                        val = (str(rr[0]), float(rr[1]))
+                        self._box_cache.put(sig[0], sig[1], val)
+                        rec_results[idx] = val
+
+                result = [
+                    (box, val[0], val[1])
+                    for box, val in zip(dt_boxes, rec_results)
+                    if val is not None and val[1] >= 0.45 and val[0].strip()
+                ]
+            else:
+                result, _ = engine(arr_rgb)
+
             if not result:
                 return OcrResult(text="", engine="RapidOCR", confidence=0.0)
 

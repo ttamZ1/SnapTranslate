@@ -111,8 +111,8 @@ class SettingsDialog(QDialog):
 
         self._lbl_interval = QLabel()
         self._interval_spin = QSpinBox()
-        self._interval_spin.setRange(350, 3000)
-        self._interval_spin.setSingleStep(100)
+        self._interval_spin.setRange(120, 3000)
+        self._interval_spin.setSingleStep(50)
         self._interval_spin.setSuffix(" ms")
         self._interval_spin.setValue(config.live_interval_ms)
         form.addRow(self._lbl_interval, self._interval_spin)

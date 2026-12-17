@@ -6,11 +6,11 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 import re
 import threading
+import time
 
 import numpy as np
 from PIL import Image
@@ -553,8 +553,8 @@ class LiveTranslateFrame(QWidget):
         self._ensure_capture_excluded()
         self._sync_companion_windows(force_dock=True)
 
-        self._timer.start(max(350, int(self._config.live_interval_ms)))
-        QTimer.singleShot(100, self._tick)
+        self._timer.start(max(120, int(self._config.live_interval_ms)))
+        QTimer.singleShot(60, self._tick)
 
     def _sync_companion_windows(self, force_dock: bool = False) -> None:
         """Keep _ar_layer pixel-aligned with _viewport, or dock _result_panel outside."""
@@ -718,6 +718,7 @@ class LiveTranslateFrame(QWidget):
         secondary_lang = self._config.secondary_lang
 
         def worker() -> None:
+            t0 = time.perf_counter()
             try:
                 img = capture_region_image(region)
                 if is_solid_black_frame(img):
@@ -732,7 +733,7 @@ class LiveTranslateFrame(QWidget):
                     return
 
                 thumb = np.asarray(
-                    img.resize((96, 48), Image.Resampling.BILINEAR).convert("L"),
+                    img.resize((80, 40), Image.Resampling.BILINEAR).convert("L"),
                     dtype=np.float32,
                 )
                 if self._last_thumb is not None and self._last_thumb.shape == thumb.shape:
@@ -748,6 +749,7 @@ class LiveTranslateFrame(QWidget):
                     img,
                     preferred_engine=ocr_engine_pref,
                     winocr_lang=winocr_lang,
+                    fast_live=True,
                 )
                 text = ocr_res.text.strip()
                 if not text:
@@ -762,8 +764,6 @@ class LiveTranslateFrame(QWidget):
                 self._last_ocr_text = text
 
                 if in_place and ocr_res.is_chat:
-                    # Chat-aware Live In-Place AR: leave native colored usernames & timestamps untouched
-                    # and replace ONLY each message body (and reply preview) in place!
                     sx = vp_logical_w / max(1, img.width)
                     sy = vp_logical_h / max(1, img.height)
 
@@ -806,8 +806,9 @@ class LiveTranslateFrame(QWidget):
                                 )
                             )
 
+                    ms = int((time.perf_counter() - t0) * 1000)
                     plain_out = format_chat_plain(chat_msgs, translated=True)
-                    badge = f"{detected_src.upper()} → {target_lang.upper()} · Chat AR ({len(chat_msgs)})"
+                    badge = f"{detected_src.upper()} → {target_lang.upper()} · Chat AR · {ms}ms"
                     self._translationReady.emit(plain_out, "", badge, "", pills)
                     return
 
@@ -825,23 +826,17 @@ class LiveTranslateFrame(QWidget):
                         self._clearStalePills.emit()
                         return
 
-                    def tr_one(pair):
-                        blk, cleaned = pair
-                        res = self._translator.translate(
-                            cleaned,
-                            target_lang=target_lang,
-                            source_lang=source_lang,
-                            smart_auto_flip=smart_flip,
-                            secondary_lang=secondary_lang,
-                        )
-                        return blk, res
+                    tr_list = self._translator.translate_batch(
+                        [cleaned for _, cleaned in valid_blocks],
+                        target_lang=target_lang,
+                        source_lang=source_lang,
+                        smart_auto_flip=smart_flip,
+                        secondary_lang=secondary_lang,
+                    )
 
-                    with ThreadPoolExecutor(max_workers=min(6, len(valid_blocks))) as pool:
-                        translated_pairs = list(pool.map(tr_one, valid_blocks))
-
-                    pills: list[LiveOverlayPill] = []
+                    pills = []
                     lines_plain: list[str] = []
-                    for blk, tr_res in translated_pairs:
+                    for (blk, _), tr_res in zip(valid_blocks, tr_list):
                         pills.append(
                             LiveOverlayPill(
                                 x=blk.x * sx,
@@ -855,9 +850,10 @@ class LiveTranslateFrame(QWidget):
                         )
                         lines_plain.append(tr_res.translated_text)
 
-                    first = translated_pairs[0][1]
+                    ms = int((time.perf_counter() - t0) * 1000)
+                    first = tr_list[0]
                     arrow = "⇄" if first.auto_flipped else "→"
-                    badge = f"{first.detected_source.upper()} {arrow} {first.target_lang.upper()} · AR ({len(pills)})"
+                    badge = f"{first.detected_source.upper()} {arrow} {first.target_lang.upper()} · AR · {ms}ms"
                     self._translationReady.emit("\n".join(lines_plain), "", badge, "", pills)
                     return
 

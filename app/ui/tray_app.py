@@ -114,6 +114,7 @@ class SnapTranslateController(QObject):
         )
 
         self._ocr.preload_background()
+        self._translator.warmup_background()
 
     def _setup_tray(self) -> None:
         self._tray = QSystemTrayIcon(build_tray_icon(), self)
@@ -367,20 +368,14 @@ class SnapTranslateController(QObject):
                                     )
                                 )
                     elif ocr_res.blocks and len(ocr_res.blocks) <= 18:
-                        def tr_block(blk):
-                            res = self._translator.translate(
-                                blk.text,
-                                target_lang=target_lang,
-                                source_lang=source_lang,
-                                smart_auto_flip=smart_flip,
-                                secondary_lang=secondary_lang,
-                            )
-                            return blk, res
-
-                        with ThreadPoolExecutor(max_workers=min(6, len(ocr_res.blocks))) as pool:
-                            block_results = list(pool.map(tr_block, ocr_res.blocks))
-
-                        for blk, tr_b in block_results:
+                        tr_list = self._translator.translate_batch(
+                            [blk.text for blk in ocr_res.blocks],
+                            target_lang=target_lang,
+                            source_lang=source_lang,
+                            smart_auto_flip=smart_flip,
+                            secondary_lang=secondary_lang,
+                        )
+                        for blk, tr_b in zip(ocr_res.blocks, tr_list):
                             blocks_to_render.append(
                                 RenderedBlock(
                                     rel_x=blk.x * sx,
@@ -394,7 +389,7 @@ class SnapTranslateController(QObject):
                                 )
                             )
                         full_translated = "\n".join(b.translated for b in blocks_to_render)
-                        first_tr = block_results[0][1]
+                        first_tr = tr_list[0]
                         detected_src = first_tr.detected_source
                         final_tgt = first_tr.target_lang
                         flipped = first_tr.auto_flipped
