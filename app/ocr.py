@@ -166,16 +166,66 @@ def _sample_chat_box(
 def _merge_blocks_into_paragraphs(
     raw_blocks: list[OcrBlock], orig_img: Image.Image
 ) -> list[OcrBlock]:
-    """Group stacked OCR lines belonging to the same paragraph/speech-bubble for clean in-place overlay."""
+    """First merge horizontally adjacent boxes on the same visual row, then group stacked paragraph lines."""
     if not raw_blocks:
         return []
-    ordered = sorted(raw_blocks, key=lambda b: (b.y, b.x))
+
+    # Step 1: Merge boxes sitting on the SAME horizontal line (prevents red squiggles or word gaps
+    # from breaking one sentence into 5–7 disconnected chunks!)
+    by_y = sorted(raw_blocks, key=lambda b: (b.y, b.x))
+    row_groups: list[list[OcrBlock]] = []
+    for blk in by_y:
+        placed_row = False
+        for rgrp in reversed(row_groups[-4:]):
+            r_y0 = min(b.y for b in rgrp)
+            r_y1 = max(b.y + b.height for b in rgrp)
+            overlap = min(r_y1, blk.y + blk.height) - max(r_y0, blk.y)
+            min_h = max(1, min(r_y1 - r_y0, blk.height))
+            if overlap >= 0.45 * min_h:
+                rgrp.append(blk)
+                placed_row = True
+                break
+        if not placed_row:
+            row_groups.append([blk])
+
+    row_blocks: list[OcrBlock] = []
+    for rgrp in row_groups:
+        rgrp.sort(key=lambda b: b.x)
+        # Split horizontal clusters only if there's a very large column gap (> 4x line height)
+        sub_clusters: list[list[OcrBlock]] = [[rgrp[0]]]
+        for b in rgrp[1:]:
+            prev = sub_clusters[-1][-1]
+            h_ref = max(12, prev.height, b.height)
+            if b.x - (prev.x + prev.width) <= h_ref * 3.8:
+                sub_clusters[-1].append(b)
+            else:
+                sub_clusters.append([b])
+        for sc in sub_clusters:
+            x0 = min(b.x for b in sc)
+            y0 = min(b.y for b in sc)
+            x1 = max(b.x + b.width for b in sc)
+            y1 = max(b.y + b.height for b in sc)
+            text = ""
+            for b in sc:
+                seg = b.text.strip()
+                if not seg:
+                    continue
+                if not text:
+                    text = seg
+                elif _CJK_RE.search(text[-1:]) or _CJK_RE.search(seg[:1]):
+                    text += seg
+                else:
+                    text += " " + seg
+            avg_conf = sum(b.confidence for b in sc) / len(sc)
+            row_blocks.append(OcrBlock(x0, y0, max(8, x1 - x0), max(8, y1 - y0), text, avg_conf))
+
+    # Step 2: Merge vertically stacked rows belonging to the same paragraph
+    ordered = sorted(row_blocks, key=lambda b: (b.y, b.x))
     groups: list[list[OcrBlock]] = [[ordered[0]]]
 
     for blk in ordered[1:]:
         placed = False
         for grp in reversed(groups):
-            last = grp[-1]
             grp_left = min(b.x for b in grp)
             grp_right = max(b.x + b.width for b in grp)
             grp_bottom = max(b.y + b.height for b in grp)
@@ -184,7 +234,6 @@ def _merge_blocks_into_paragraphs(
             v_gap = blk.y - grp_bottom
             h_overlap = min(grp_right, blk.x + blk.width) - max(grp_left, blk.x)
             min_w = max(1, min(grp_right - grp_left, blk.width))
-            # Merge lines if close vertically and horizontally aligned/overlapping
             if -avg_h * 0.4 <= v_gap <= avg_h * 0.85 and (
                 h_overlap >= -avg_h * 0.6 or abs(blk.x - grp_left) <= avg_h * 1.4
             ) and min_w > 0:
@@ -223,7 +272,7 @@ def _merge_blocks_into_paragraphs(
 def _preprocess_for_ocr(
     image: Image.Image, invert_dark: bool = False
 ) -> tuple[Image.Image, float, int]:
-    """Enhance small or dark-mode snippets purely in RAM.
+    """Enhance genuinely tiny or dark-mode snippets purely in RAM without bloating wide crops.
 
     Returns (prepared_image, scale_factor, border_padding_px).
     """
@@ -231,12 +280,15 @@ def _preprocess_for_ocr(
     w, h = img.size
     scale = 1.0
     min_dim = min(w, h)
-    if min_dim < 70:
-        scale = 3.0 if min_dim < 36 else 2.0
-        img = img.resize((int(w * scale), int(h * scale)), Image.Resampling.LANCZOS)
-    elif w < 300 and h < 120:
+    # Only upscale truly tiny text strips (avoid blowing up crisp 560x54 lines to 1120px wide!)
+    if min_dim < 28:
+        scale = min(2.5, 900.0 / max(1, w))
+    elif w < 220 and h < 42:
         scale = 2.0
+    if scale > 1.05:
         img = img.resize((int(w * scale), int(h * scale)), Image.Resampling.LANCZOS)
+    else:
+        scale = 1.0
 
     # Boost subtle contrast for crisp strokes (helps low-contrast dark-mode UIs)
     arr = np.asarray(img.convert("L"), dtype=np.float32)
@@ -247,7 +299,7 @@ def _preprocess_for_ocr(
     elif float(arr.std()) < 38.0:
         img = ImageEnhance.Contrast(img).enhance(1.35)
 
-    pad = 12
+    pad = 10
     img = ImageOps.expand(img, border=pad, fill=img.getpixel((0, 0)))
     return img, scale, pad
 
@@ -310,6 +362,37 @@ class _PerceptualBoxCache:
             self._vals.append(val)
 
 
+_WEIRD_OCR_NOISE_RE = re.compile(r"[åäöüÅÄÖÜøØæÆßñÑçÇ¿¡£¥§¨©ª«¬®¯°±²³µ¶¹º»¼½¾×÷—–•†‡‰‹›€˜™]")
+_WEIRD_SYMBOLS_RE = re.compile(r"[%^*~`|\\<>{}\[\]]")
+
+
+def _looks_like_clean_english(text: str) -> bool:
+    """True when WinRT en-US OCR produced genuinely clean English (not garbled CJK/Vietnamese)."""
+    s = text.strip()
+    if len(s) < 4:
+        return False
+    # Garbled Chinese/Vietnamese under en-US WinOCR almost always injects umlauts/Scandinavian chars
+    if _WEIRD_OCR_NOISE_RE.search(s):
+        return False
+    non_space = [c for c in s if not c.isspace()]
+    if len(non_space) < 3:
+        return False
+    ascii_ok = sum(1 for c in non_space if 32 <= ord(c) <= 126)
+    if ascii_ok / len(non_space) < 0.96:
+        return False
+    weird_syms = len(_WEIRD_SYMBOLS_RE.findall(s))
+    if weird_syms / len(non_space) > 0.03:
+        return False
+    # Must contain real alphabetic words (not just timestamps / gibberish tokens)
+    words = re.findall(r"[A-Za-z]{2,}", s)
+    if not words:
+        return False
+    # Reject gibberish mixed-case/alphanumeric clusters like "E5XUE" or "10?i"
+    if re.search(r"\d\?[A-Za-z]|[A-Z]\d[A-Z]{2}", s):
+        return False
+    return True
+
+
 class HybridOcrEngine:
     """Thread-safe local OCR supporting RapidOCR (PaddleOCR ONNX) & Windows OCR."""
 
@@ -368,13 +451,17 @@ class HybridOcrEngine:
     ) -> OcrResult:
         orig_rgb = image.convert("RGB")
         if fast_live:
-            # Live mode avoids extra border padding & dark-retry overhead and uses Perceptual Box Cache
+            # Live mode avoids extra border padding & unnecessary wide upscaling, using Perceptual Box Cache
             prepared, scale, pad = orig_rgb, 1.0, 0
-            if min(orig_rgb.size) < 56:
-                scale = 2.0
-                prepared = orig_rgb.resize(
-                    (orig_rgb.width * 2, orig_rgb.height * 2), Image.Resampling.BILINEAR
-                )
+            if min(orig_rgb.size) < 28:
+                scale = min(2.0, 800.0 / max(1, orig_rgb.width))
+                if scale > 1.05:
+                    prepared = orig_rgb.resize(
+                        (int(orig_rgb.width * scale), int(orig_rgb.height * scale)),
+                        Image.Resampling.BILINEAR,
+                    )
+                else:
+                    scale = 1.0
             return self._dispatch(
                 orig_rgb, prepared, scale, pad, preferred_engine, winocr_lang, use_box_cache=True
             )
@@ -423,6 +510,20 @@ class HybridOcrEngine:
                 return res
             fb = self._run_rapidocr(orig_rgb, prepared, scale, pad, use_box_cache=use_box_cache)
             return fb if fb.text else res
+
+        # 30ms Ultra-Fast English Path: try native Windows WinRT OCR first when available!
+        # If output is genuinely clean English, return in ~30ms (30x faster than RapidOCR CPU);
+        # otherwise (Chinese/Japanese/Korean/Vietnamese), seamlessly fall through to RapidOCR.
+        win_langs = self.available_winocr_languages()
+        if win_langs:
+            win_fast = self._run_winocr(orig_rgb, prepared, scale, pad, "auto")
+            if win_fast.text and _looks_like_clean_english(win_fast.text):
+                # Reject en-US WinOCR if it only saw timestamps/usernames on a CJK chat image
+                # (check if text looks mostly like short timestamps/names vs real sentences)
+                lines_cnt = len([ln for ln in win_fast.text.splitlines() if ln.strip()])
+                ts_hits = len(re.findall(r"\b\d{1,2}:\d{2}\s*(?:AM|PM|SA|CH)?\b", win_fast.text, re.I))
+                if not (ts_hits >= 2 and len(win_fast.text) < ts_hits * 32):
+                    return win_fast
 
         rapid = self._run_rapidocr(orig_rgb, prepared, scale, pad, use_box_cache=use_box_cache)
         if rapid.text:

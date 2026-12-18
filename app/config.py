@@ -54,6 +54,8 @@ class AppConfig:
     hotkey_inplace: str = "Alt+Z"
     hotkey_live: str = "Alt+W"
     hotkey_ocr_copy: str = "Alt+C"
+    hotkey_replace: str = "Alt+T"
+    replace_target_lang: str = "auto_flip"  # "auto_flip" | explicit lang code e.g. "en", "zh-CN"
 
     @classmethod
     def load(cls, path: Path = CONFIG_PATH) -> "AppConfig":

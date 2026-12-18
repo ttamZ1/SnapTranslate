@@ -89,6 +89,19 @@ class SettingsDialog(QDialog):
         winocr_row.addWidget(self._add_lang_btn)
         form.addRow(self._lbl_winocr, winocr_row)
 
+        self._lbl_replace_lang = QLabel()
+        self._replace_lang_combo = QComboBox()
+        self._replace_lang_combo.addItem("", "auto_flip")
+        for code, name in TARGET_LANGUAGES:
+            self._replace_lang_combo.addItem(name, code)
+        self._select_data(self._replace_lang_combo, config.replace_target_lang)
+        form.addRow(self._lbl_replace_lang, self._replace_lang_combo)
+
+        self._lbl_hk_replace = QLabel()
+        self._hk_replace = QLineEdit(config.hotkey_replace)
+        self._hk_replace.setPlaceholderText("Alt+T")
+        form.addRow(self._lbl_hk_replace, self._hk_replace)
+
         self._lbl_hk_snip = QLabel()
         self._hk_snip = QLineEdit(config.hotkey_snip)
         self._hk_snip.setPlaceholderText("Alt+X / Ctrl+Alt+Q")
@@ -174,6 +187,9 @@ class SettingsDialog(QDialog):
         self._lbl_source.setText(t(lang, "lbl_source_lang"))
         self._lbl_engine.setText(t(lang, "lbl_ocr_engine"))
         self._lbl_winocr.setText(t(lang, "lbl_winocr_lang"))
+        self._lbl_replace_lang.setText(t(lang, "lbl_replace_lang"))
+        self._replace_lang_combo.setItemText(0, t(lang, "replace_lang_auto"))
+        self._lbl_hk_replace.setText(t(lang, "lbl_hk_replace"))
         self._lbl_hk_snip.setText(t(lang, "lbl_hk_snip"))
         self._lbl_hk_inplace.setText(t(lang, "lbl_hk_inplace"))
         self._lbl_hk_live.setText(t(lang, "lbl_hk_live"))
@@ -209,6 +225,8 @@ class SettingsDialog(QDialog):
         self._config.source_lang = str(self._source_combo.currentData())
         self._config.ocr_engine = str(self._engine_combo.currentData())
         self._config.winocr_lang = str(self._winocr_combo.currentData())
+        self._config.replace_target_lang = str(self._replace_lang_combo.currentData())
+        self._config.hotkey_replace = self._hk_replace.text().strip() or "Alt+T"
         self._config.hotkey_snip = self._hk_snip.text().strip() or "Alt+X"
         self._config.hotkey_inplace = self._hk_inplace.text().strip() or "Alt+Z"
         self._config.hotkey_live = self._hk_live.text().strip() or "Alt+W"

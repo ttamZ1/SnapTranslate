@@ -22,7 +22,8 @@ from app.chat_parser import OcrBox, format_chat_html, format_chat_plain, parse_c
 from app.config import AppConfig
 from app.history import TranslationHistory
 from app.hotkeys import parse_hotkey
-from app.ocr import HybridOcrEngine, _smart_join_lines
+from app.ocr import HybridOcrEngine, OcrBlock, _looks_like_clean_english, _merge_blocks_into_paragraphs, _smart_join_lines
+from app.text_norm import normalize_for_translation
 from app.translator import TranslatorService
 from app.tts import TtsSpeaker
 
@@ -75,7 +76,29 @@ def test_smart_line_merging() -> None:
 
     cjk = _smart_join_lines([(10, 24, "今天天气"), (36, 24, "非常好")])
     assert cjk == "今天天气非常好", cjk
-    print("[PASS] Smart OCR line & paragraph merging")
+
+    # Horizontal row merging (prevents red spellcheck squiggles from splitting one sentence into 7 chunks)
+    dummy = Image.new("RGB", (500, 80), color=(24, 37, 51))
+    merged_blocks = _merge_blocks_into_paragraphs(
+        [
+            OcrBlock(10, 20, 80, 22, "This is"),
+            OcrBlock(102, 21, 90, 21, "one single"),
+            OcrBlock(205, 19, 100, 22, "sentence."),
+        ],
+        dummy,
+    )
+    assert len(merged_blocks) == 1 and merged_blocks[0].text == "This is one single sentence.", merged_blocks
+
+    # WinOCR clean-English fast-path filter
+    assert _looks_like_clean_english("Hello world, smooth screen translation works!") is True
+    assert _looks_like_clean_english("Han ShanGuang teamö%-E5XUE RöiÜE5+*") is False
+    assert _looks_like_clean_english("n6 lå hång c6 10?i khöng") is False
+
+    # Vietnamese chat shorthand normalizer (for Alt+T Input Translate & Replace)
+    norm = normalize_for_translation("nó là hàng share family tuy nhiên có loại k share dùng riêng giá 1tr6 việt nam đồng")
+    assert "1,6 triệu" in norm and "không" in norm and "VND" in norm, norm
+    assert normalize_for_translation("Watch 4k video on YouTube") == "Watch 4k video on YouTube"
+    print("[PASS] Smart line/row merging, 30ms EN filter & VI chat shorthand normalizer")
 
 
 def test_ocr_blocks_and_dark_mode() -> None:
@@ -159,7 +182,7 @@ def test_history_store() -> None:
 
 
 def test_hotkeys_and_ui_smoke() -> None:
-    for combo in ("Alt+X", "Alt+Z", "Alt+W", "Alt+C", "Ctrl+Shift+D"):
+    for combo in ("Alt+X", "Alt+T", "Alt+Z", "Alt+W", "Alt+C", "Ctrl+Shift+D"):
         mods, vk = parse_hotkey(combo)
         assert mods > 0 and vk > 0
 
@@ -167,6 +190,7 @@ def test_hotkeys_and_ui_smoke() -> None:
     from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QApplication
 
+    from app.input_replace import FloatingStatusToast
     from app.ui.history_dialog import HistoryDialog
     from app.ui.inplace_overlay import InPlaceOverlay, RenderedBlock
     from app.ui.live_frame import LiveTranslateFrame
@@ -238,7 +262,8 @@ def test_hotkeys_and_ui_smoke() -> None:
         assert "设置" in settings.windowTitle()
         settings._select_data(settings._target_combo, "vi")
         assert "Cài đặt" in settings.windowTitle()
-        assert all(w is not None for w in (overlay, popup, inplace, live, hist_dlg, settings))
+        toast = FloatingStatusToast()
+        assert all(w is not None for w in (overlay, popup, inplace, live, hist_dlg, settings, toast))
 
     translator.close()
     app.quit()

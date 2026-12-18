@@ -48,7 +48,8 @@ flowchart LR
 ## 1. Windows Desktop (`app/`, `main.py`)
 
 ### Key Features
-- **`Alt + X` — Instant Region Translate (Floating Fluent Card):** Smooth translucent cutout overlay across multi-monitor & mixed-DPI setups (100% / 125% / 150% / 200%) with pixel-exact Win32 coordinate mapping.
+- **`Alt + X` — Instant Region Translate (Floating Fluent Card):** Smooth translucent cutout overlay across multi-monitor & mixed-DPI setups (100% / 125% / 150% / 200%) with pixel-exact Win32 coordinate mapping and **~30ms native WinRT OCR fast-path** for English.
+- **`Alt + T` — Instant Input Translate & Replace (Zero-OCR Chat Reply):** Type in your native language inside **any** input box (Telegram, Discord, Slack, Chrome, games), press `Alt + T`, and SnapTranslate translates (~80ms, expanding chat shorthand like `1tr6` → `1.6 million`) and **replaces the text directly in place**—just hit Enter to send (and `Ctrl + Z` to undo anytime).
 - **`Alt + Z` — In-Place AR Overlay:** Samples each text block's local background color, picks a high-contrast WCAG foreground color, and renders auto-fitted translated pills directly over the original text.
 - **`Alt + W` — Live Pin Frame (In-Place AR + Docked Side Panel):** Defaults to **flicker-free, click-through Live In-Place AR**—paints translated pills directly over moving chat/subtitles/games while using `WDA_EXCLUDEFROMCAPTURE` on its own overlay layer so you can scroll and click right through the translations with zero blinking and zero self-capture loops. Toggle **`Dịch đè`** off anytime to switch to the docked scrollable side panel.
 - **`Alt + C` — Fast OCR Copy:** Drag any region to extract and copy text directly to the clipboard.

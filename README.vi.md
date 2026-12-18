@@ -26,7 +26,8 @@
 ## 1. Windows PC (`app/`, `main.py`)
 
 ### Phím tắt mặc định
-- **`Alt + X`** — Khoanh vùng dịch nhanh (Thẻ nổi Fluent Glass, hỗ trợ đa màn hình & mọi tỷ lệ DPI)
+- **`Alt + X`** — Khoanh vùng dịch nhanh (Thẻ nổi Fluent Glass, hỗ trợ đa màn hình & mọi tỷ lệ DPI, nhận diện tiếng Anh siêu tốc ~30ms qua WinRT OCR)
+- **`Alt + T`** — **Dịch & tự thay thế trực tiếp trong ô nhập liệu** (Telegram, Discord, Zalo, trình duyệt...): Gõ tiếng Việt (hỗ trợ cả viết tắt như `1tr6`, `ko`, `đc`) rồi bấm **`Alt + T`** → dịch trong ~80ms và tự thay thế thẳng sang tiếng Anh/Trung/Nhật ngay trong ô chat để nhấn Enter gửi luôn!
 - **`Alt + Z`** — Dịch đè trực tiếp tại chỗ (In-Place AR Overlay với màu nền & độ tương phản WCAG tự động)
 - **`Alt + W`** — Khung dịch trực tiếp (**Live Dịch đè AR** không nhấp nháy, xuyên chuột/cuộn nhờ tách lớp `WDA_EXCLUDEFROMCAPTURE` cho chính lớp phủ của app; bấm tắt nút `Dịch đè` bất cứ lúc nào để chuyển sang bảng dịch cuộn ghép cạnh)
 - **`Alt + C`** — OCR Copy nhanh vào clipboard

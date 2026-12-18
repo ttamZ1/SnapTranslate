@@ -17,7 +17,13 @@ from app.config import AppConfig
 from app.history import TranslationHistory
 from app.hotkeys import GlobalHotkeyManager
 from app.i18n import t
+from app.input_replace import (
+    FloatingStatusToast,
+    grab_focused_text,
+    paste_replacement_text,
+)
 from app.ocr import HybridOcrEngine
+from app.text_norm import normalize_for_translation
 from app.translator import TranslatorService
 from app.tts import TtsSpeaker
 from app.ui.history_dialog import HistoryDialog
@@ -54,6 +60,7 @@ class SnapTranslateController(QObject):
     _inplaceDone = Signal(int, QRect, object, str)
     _ocrCopyDone = Signal(int, str, str)
     _snipNotice = Signal(int, str, str)
+    _toastRequested = Signal(str, bool)
 
     def __init__(self, app: QApplication) -> None:
         super().__init__()
@@ -69,7 +76,13 @@ class SnapTranslateController(QObject):
 
         self._last_global_rect = QRect()
         self._last_rendered_blocks: list[RenderedBlock] = []
+        self._last_raw_blocks = []
+        self._last_img_size = (1, 1)
         self._last_full_translated = ""
+        self._replacing_busy = False
+
+        self._toast = FloatingStatusToast()
+        self._toastRequested.connect(lambda msg, err: self._toast.show_toast(msg, is_error=err))
 
         self._overlay = SnipOverlay(ui_lang=self._config.target_lang)
         self._overlay.regionSelected.connect(self._on_region_selected)
@@ -105,6 +118,7 @@ class SnapTranslateController(QObject):
                 lang,
                 "ready_body",
                 snip=self._config.hotkey_snip,
+                replace=self._config.hotkey_replace,
                 inplace=self._config.hotkey_inplace,
                 live=self._config.hotkey_live,
                 ocr=self._config.hotkey_ocr_copy,
@@ -123,6 +137,10 @@ class SnapTranslateController(QObject):
         self._act_snip = QAction("", menu)
         self._act_snip.triggered.connect(self.trigger_instant_snip)
         menu.addAction(self._act_snip)
+
+        self._act_replace = QAction("", menu)
+        self._act_replace.triggered.connect(self.trigger_input_replace)
+        menu.addAction(self._act_replace)
 
         self._act_inplace = QAction("", menu)
         self._act_inplace.triggered.connect(self.trigger_inplace_snip)
@@ -173,6 +191,7 @@ class SnapTranslateController(QObject):
 
         slots = [
             ("hotkey_snip", ["Alt+X", "Ctrl+Alt+Q", "Ctrl+Shift+Q", "F9"], self.trigger_instant_snip),
+            ("hotkey_replace", ["Alt+T", "Ctrl+Alt+T", "Ctrl+Shift+T", "F6"], self.trigger_input_replace),
             ("hotkey_inplace", ["Alt+Z", "Ctrl+Alt+Z", "Ctrl+Shift+Z", "F8"], self.trigger_inplace_snip),
             ("hotkey_live", ["Alt+W", "Ctrl+Alt+W", "Ctrl+Shift+W", "F10"], self.trigger_live_select),
             ("hotkey_ocr_copy", ["Alt+C", "Ctrl+Alt+C", "Ctrl+Shift+C", "F7"], self.trigger_ocr_copy),
@@ -202,6 +221,7 @@ class SnapTranslateController(QObject):
         """Synchronize the entire application's UI language with the primary target language."""
         lang = self._config.target_lang
         self._act_snip.setText(t(lang, "tray_snip", hk=self._config.hotkey_snip))
+        self._act_replace.setText(t(lang, "tray_replace", hk=self._config.hotkey_replace))
         self._act_inplace.setText(t(lang, "tray_inplace", hk=self._config.hotkey_inplace))
         self._act_live.setText(t(lang, "tray_live", hk=self._config.hotkey_live))
         self._act_ocr.setText(t(lang, "tray_ocr", hk=self._config.hotkey_ocr_copy))
@@ -253,6 +273,65 @@ class SnapTranslateController(QObject):
             self._live_frame.stop_and_hide()
             return
         self._begin_snip("live_select", "hint_live")
+
+    def trigger_input_replace(self) -> None:
+        """Translate typed/selected text in the active input box and replace it directly in place."""
+        if self._replacing_busy:
+            return
+        self._replacing_busy = True
+        ui_lang = self._config.target_lang
+        replace_mode = self._config.replace_target_lang
+        secondary_lang = self._config.secondary_lang
+
+        def worker() -> None:
+            t0 = time.perf_counter()
+            try:
+                raw_text, orig_clip, _used_all = grab_focused_text()
+                if not raw_text.strip():
+                    self._toastRequested.emit(t(ui_lang, "replace_empty"), True)
+                    return
+
+                normalized = normalize_for_translation(raw_text)
+                if replace_mode and replace_mode != "auto_flip":
+                    tr = self._translator.translate(
+                        normalized,
+                        target_lang=replace_mode,
+                        source_lang="auto",
+                        smart_auto_flip=False,
+                    )
+                else:
+                    tr = self._translator.translate(
+                        normalized,
+                        target_lang=ui_lang,
+                        source_lang="auto",
+                        smart_auto_flip=True,
+                        secondary_lang=secondary_lang,
+                    )
+
+                translated = tr.translated_text.strip()
+                if not translated:
+                    self._toastRequested.emit(t(ui_lang, "err_translate"), True)
+                    return
+
+                paste_replacement_text(translated, orig_clip)
+                ms = int((time.perf_counter() - t0) * 1000)
+                self._history.add(tr.detected_source, tr.target_lang, raw_text, translated, "Input Replace")
+                self._toastRequested.emit(
+                    t(
+                        ui_lang,
+                        "replace_done",
+                        src=tr.detected_source.upper(),
+                        tgt=tr.target_lang.upper(),
+                        ms=ms,
+                    ),
+                    False,
+                )
+            except Exception as exc:
+                self._toastRequested.emit(str(exc), True)
+            finally:
+                self._replacing_busy = False
+
+        threading.Thread(target=worker, daemon=True, name="input-replace").start()
 
     def _on_region_selected(
         self, region: CaptureRegion, global_rect: QRect, frozen_crop: Image.Image | None
@@ -367,9 +446,9 @@ class SnapTranslateController(QObject):
                                         fg_rgb=msg.body_fg_rgb,
                                     )
                                 )
-                    elif ocr_res.blocks and len(ocr_res.blocks) <= 18:
+                    elif mode == "inplace" and ocr_res.blocks and len(ocr_res.blocks) <= 18:
                         tr_list = self._translator.translate_batch(
-                            [blk.text for blk in ocr_res.blocks],
+                            [normalize_for_translation(blk.text) for blk in ocr_res.blocks],
                             target_lang=target_lang,
                             source_lang=source_lang,
                             smart_auto_flip=smart_flip,
@@ -394,8 +473,10 @@ class SnapTranslateController(QObject):
                         final_tgt = first_tr.target_lang
                         flipped = first_tr.auto_flipped
                     else:
+                        # Card Popup (Alt+X): ALWAYS translate the full merged text cohesively in 1 request
+                        # so sentences keep full grammar & context instead of fragmenting per-box!
                         tr = self._translator.translate(
-                            ocr_res.text,
+                            normalize_for_translation(ocr_res.text),
                             target_lang=target_lang,
                             source_lang=source_lang,
                             smart_auto_flip=smart_flip,
@@ -405,6 +486,22 @@ class SnapTranslateController(QObject):
                         detected_src = tr.detected_source
                         final_tgt = tr.target_lang
                         flipped = tr.auto_flipped
+                        self._last_raw_blocks = list(ocr_res.blocks)
+                        self._last_img_size = (max(1, img.width), max(1, img.height))
+                        if len(ocr_res.blocks) == 1:
+                            b0 = ocr_res.blocks[0]
+                            blocks_to_render.append(
+                                RenderedBlock(
+                                    rel_x=b0.x * sx,
+                                    rel_y=b0.y * sy,
+                                    rel_w=b0.width * sx,
+                                    rel_h=b0.height * sy,
+                                    translated=full_translated,
+                                    original=b0.text,
+                                    bg_rgb=b0.bg_rgb,
+                                    fg_rgb=b0.fg_rgb,
+                                )
+                            )
 
                     elapsed_ms = int((time.perf_counter() - t0) * 1000)
                     self._history.add(
@@ -459,7 +556,7 @@ class SnapTranslateController(QObject):
             elapsed_ms=elapsed_ms,
             auto_copy=self._config.auto_copy_translation,
             auto_flipped=auto_flipped,
-            has_inplace_blocks=bool(blocks),
+            has_inplace_blocks=bool(blocks or self._last_raw_blocks),
             rich_html=rich_html,
         )
 
@@ -482,6 +579,49 @@ class SnapTranslateController(QObject):
                 self._last_rendered_blocks,
                 self._last_full_translated,
             )
+            return
+        if not self._last_raw_blocks or self._last_global_rect.isNull():
+            return
+        # Lazily translate multi-block raw OCR blocks in 1 batch when user clicks In-Place on Card
+        job_id = self._job_seq
+        rect = QRect(self._last_global_rect)
+        raw_blocks = list(self._last_raw_blocks)
+        img_w, img_h = self._last_img_size
+        target_lang = self._config.target_lang
+        source_lang = self._config.source_lang
+        smart_flip = self._config.smart_auto_flip
+        secondary_lang = self._config.secondary_lang
+
+        def worker() -> None:
+            try:
+                sx = rect.width() / max(1, img_w)
+                sy = rect.height() / max(1, img_h)
+                tr_list = self._translator.translate_batch(
+                    [normalize_for_translation(b.text) for b in raw_blocks[:18]],
+                    target_lang=target_lang,
+                    source_lang=source_lang,
+                    smart_auto_flip=smart_flip,
+                    secondary_lang=secondary_lang,
+                )
+                rendered = [
+                    RenderedBlock(
+                        rel_x=b.x * sx,
+                        rel_y=b.y * sy,
+                        rel_w=b.width * sx,
+                        rel_h=b.height * sy,
+                        translated=tr_b.translated_text,
+                        original=b.text,
+                        bg_rgb=b.bg_rgb,
+                        fg_rgb=b.fg_rgb,
+                    )
+                    for b, tr_b in zip(raw_blocks[:18], tr_list)
+                ]
+                self._last_rendered_blocks = rendered
+                self._inplaceDone.emit(job_id, rect, rendered, "\n".join(r.translated for r in rendered))
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True, name="lazy-inplace").start()
 
     def _handle_ocr_copy_done(self, job_id: int, text: str, engine: str) -> None:
         if job_id != self._job_seq:
@@ -560,6 +700,7 @@ class SnapTranslateController(QObject):
 
     def quit_app(self) -> None:
         self._tts.stop()
+        self._toast.hide()
         self._live_frame.stop_and_hide()
         self._inplace.hide()
         self._overlay.hide()
