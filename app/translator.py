@@ -444,6 +444,35 @@ class TranslatorService:
                 # Graceful silent fallback to free Neural MT so user is NEVER stuck!
                 pass
 
+        # Zero-Latency Local Auto-Flip Short-Circuit (1 HTTP hop instead of 2!):
+        # When local script detection already knows with high certainty that the input is in target_lang
+        # (e.g. Vietnamese diacritics/words when target_lang=='vi', or CJK when target_lang=='zh-CN'),
+        # jump straight to translating into secondary_lang in ONE single round-trip!
+        if (
+            smart_auto_flip
+            and source_lang == "auto"
+            and secondary_lang
+            and not _same_lang(target_lang, secondary_lang)
+        ):
+            local_hint = _explicit_script_hint_for_edge(cleaned)
+            if not local_hint and is_likely_vietnamese(cleaned):
+                local_hint = "vi"
+            if local_hint and _same_lang(_norm_edge_detected(local_hint), target_lang):
+                det_local = _norm_edge_detected(local_hint)
+                flipped = self._translate_once_free(
+                    cleaned,
+                    secondary_lang,
+                    det_local,
+                    prefer_google=(mode == "google"),
+                )
+                return TranslationResult(
+                    translated_text=flipped.translated_text,
+                    detected_source=det_local,
+                    target_lang=secondary_lang,
+                    provider=flipped.provider,
+                    auto_flipped=True,
+                )
+
         res = self._translate_once_free(cleaned, target_lang, source_lang, prefer_google=(mode == "google"))
 
         # Smart Auto-Flip: if source==auto and detected language equals target_lang,

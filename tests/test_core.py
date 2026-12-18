@@ -202,8 +202,11 @@ def test_hotkeys_and_ui_smoke() -> None:
 
     app = QApplication.instance() or QApplication([])
     cfg = AppConfig()
+    # Never overwrite the user's real config.json during automated UI tests!
+    orig_save = AppConfig.save
+    AppConfig.save = lambda self, path=None: None  # type: ignore[method-assign]
     ocr = HybridOcrEngine()
-    translator = TranslatorService()
+    translator = TranslatorService(config=cfg)
     tts = TtsSpeaker()
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -286,6 +289,7 @@ def test_hotkeys_and_ui_smoke() -> None:
         assert "选择" in main_win._ob1_title.text()
         assert all(w is not None for w in (overlay, popup, inplace, live, hist_dlg, settings, toast, main_win))
 
+    AppConfig.save = orig_save
     translator.close()
     app.quit()
     print("[PASS] Hotkeys & all PySide6 v2.0 UI components smoke test")
