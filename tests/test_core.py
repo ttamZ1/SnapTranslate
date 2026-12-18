@@ -308,11 +308,17 @@ def test_chat_layout_and_translation() -> None:
     assert msgs[1].body_rect is not None and msgs[1].body_rect[1] >= 96
     tr = TranslatorService()
     try:
-        translated_msgs, detected, _ = tr.translate_chat_messages(msgs, target_lang="vi")
+        from dataclasses import replace as dc_replace
+        msgs_with_reply = list(msgs)
+        msgs_with_reply[1] = dc_replace(
+            msgs_with_reply[1], reply_to_sender="Alice", reply_preview="Are you ready?"
+        )
+        translated_msgs, detected, _ = tr.translate_chat_messages(msgs_with_reply, target_lang="vi")
+        assert translated_msgs[1].translated_reply, "Reply preview should be translated!"
         plain = format_chat_plain(translated_msgs, translated=True)
         html_out = format_chat_html(translated_msgs)
         assert "Alice" in plain and "Bob" in plain and "<table" in html_out
-        print(f"[PASS] Chat bubble layout detection, edited/inline timestamp strip & parallel translation ({detected}->vi)")
+        print(f"[PASS] Chat bubble layout detection, reply quotes, edited/inline timestamp strip & parallel translation ({detected}->vi)")
     finally:
         tr.close()
 

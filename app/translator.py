@@ -495,7 +495,7 @@ class TranslatorService:
             if msg.reply_preview:
                 reply_slots.append(len(batch_inputs))
                 batch_inputs.append(msg.reply_preview)
-                batch_senders.append(msg.reply_sender or "")
+                batch_senders.append(msg.reply_to_sender or "")
             else:
                 reply_slots.append(None)
 
