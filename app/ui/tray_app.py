@@ -153,8 +153,8 @@ class SnapTranslateController(QObject):
         if not start_minimized and not self._config.start_minimized:
             self._main_window.show_and_focus()
 
-    def show_main_window(self, tab_index: int | None = None) -> None:
-        self._main_window.show_and_focus(tab_index)
+    def show_main_window(self, section: str | int | None = None) -> None:
+        self._main_window.show_and_focus(section)
 
     def _setup_tray(self) -> None:
         self._tray = QSystemTrayIcon(self._app_icon, self)
@@ -725,10 +725,10 @@ class SnapTranslateController(QObject):
         self._live_frame.start_around_rect(global_rect)
 
     def open_history(self) -> None:
-        self.show_main_window(tab_index=3)
+        self.show_main_window("history")
 
     def open_settings(self) -> None:
-        self.show_main_window(tab_index=2)
+        self.show_main_window("ai")
 
     def _on_settings_saved(self) -> None:
         self._translator.clear_cache()

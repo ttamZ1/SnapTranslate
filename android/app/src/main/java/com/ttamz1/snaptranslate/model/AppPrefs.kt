@@ -77,6 +77,10 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("smart_auto_flip", true)
         set(value) = prefs.edit().putBoolean("smart_auto_flip", value).apply()
 
+    var onboardingDone: Boolean
+        get() = prefs.getBoolean("onboarding_done", false)
+        set(value) = prefs.edit().putBoolean("onboarding_done", value).apply()
+
     fun toEngineConfig(): TranslationEngineConfig {
         val spec = providerById(aiProvider)
         return TranslationEngineConfig(

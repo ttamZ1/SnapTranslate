@@ -262,22 +262,28 @@ def test_hotkeys_and_ui_smoke() -> None:
         toast = FloatingStatusToast()
         main_win = MainWindow(cfg, translator, hist, tts, ["en-US"], build_tray_icon())
         assert main_win._tgt_combo.count() >= 25, "Expected 25+ languages from catalog!"
-        assert main_win._tabs.count() == 4
+        assert main_win._tabs.count() == 2
         assert main_win._tr_engine_combo.count() == 5
         assert main_win._style_combo.count() == 4
         assert main_win._ai_provider_combo.count() >= 6
-        main_win.apply_language("en")
-        assert main_win._tabs.tabText(0) == "Home"
+        # Verify gentle onboarding starts on first launch & transitions cleanly to Home
+        assert main_win._stack.currentIndex() == MainWindow.PAGE_ONBOARDING
+        main_win._on_onboarding_lang_pick("en")
+        assert "Choose" in main_win._ob1_title.text()
+        main_win._on_onboarding_next()
+        assert main_win._ob_stack.currentIndex() == 1
+        main_win._finish_onboarding()
+        assert main_win._stack.currentIndex() == MainWindow.PAGE_HOME
         assert "RapidOCR" not in main_win._eng_combo.itemText(0)
         main_win.apply_language("vi")
-        assert main_win._tabs.tabText(0) == "Trang chính"
+        assert "Chọn ngôn ngữ" in main_win._ob1_title.text()
         assert "RapidOCR" not in main_win._eng_combo.itemText(0)
         # Verify dynamic language pair updates when secondary language changes (never hardcoded!)
         main_win._select_data(main_win._sec_combo, "ja")
         main_win._on_instant_setting_changed()
         assert "日本語" in main_win._cb_flip.text(), main_win._cb_flip.text()
         main_win.apply_language("zh-CN")
-        assert main_win._tabs.tabText(0) == "主页"
+        assert "选择" in main_win._ob1_title.text()
         assert all(w is not None for w in (overlay, popup, inplace, live, hist_dlg, settings, toast, main_win))
 
     translator.close()

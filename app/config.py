@@ -106,6 +106,7 @@ class AppConfig:
     hotkey_ocr_copy: str = "Alt+C"
     hotkey_replace: str = "Alt+T"
     replace_target_lang: str = "auto_flip"
+    onboarding_done: bool = False
 
     def has_ai_ready(self) -> bool:
         info = get_ai_provider(self.ai_provider)

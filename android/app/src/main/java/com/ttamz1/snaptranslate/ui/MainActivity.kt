@@ -36,6 +36,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: AppPrefs
     private val testClient = TranslationClient()
     private var updatingSpinners = false
+    private var onboardingStep = 0
+    private var advancedExpanded = false
+    private var historyExpanded = false
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -54,7 +57,7 @@ class MainActivity : AppCompatActivity() {
             binding.root.postDelayed({ refreshUi() }, 350)
             Toast.makeText(
                 this,
-                "Đã bật bong bóng 文! Bạn có thể thu nhỏ app và dịch ở bất kỳ đâu.",
+                "Đã bật bong bóng 文! Chạm 文 và khoanh vùng bất kỳ đâu.",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -68,6 +71,11 @@ class MainActivity : AppCompatActivity() {
 
         requestNotificationPermissionIfNeeded()
         setupControls()
+        if (!prefs.onboardingDone) {
+            showOnboarding(0)
+        } else {
+            showHome()
+        }
     }
 
     override fun onResume() {
@@ -85,21 +93,106 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showOnboarding(step: Int) {
+        onboardingStep = step
+        binding.onboardingContainer.visibility = View.VISIBLE
+        binding.homeContainer.visibility = View.GONE
+        refreshOnboardingStep()
+    }
+
+    private fun showHome() {
+        binding.onboardingContainer.visibility = View.GONE
+        binding.homeContainer.visibility = View.VISIBLE
+        refreshUi()
+    }
+
+    private fun refreshOnboardingStep() {
+        val ui = UiStrings.of(prefs.targetLang)
+        binding.btnObSkip.text = ui.btnSkip
+        if (onboardingStep == 0) {
+            binding.tvObTitle.text = ui.obStep1Title
+            binding.tvObSub.text = ui.obStep1Sub
+            binding.spinnerObLang.visibility = View.VISIBLE
+            binding.btnObNext.text = ui.btnNext
+        } else {
+            binding.tvObTitle.text = ui.obStep2Title
+            binding.tvObSub.text = ui.obStep2Body
+            binding.spinnerObLang.visibility = View.GONE
+            binding.btnObNext.text = ui.btnStartNow
+        }
+    }
+
     private fun setupControls() {
         val targetNames = AppPrefs.TARGET_LANGUAGES.map { it.second }
+        val langIdx = AppPrefs.TARGET_LANGUAGES.indexOfFirst { it.first == prefs.targetLang }.coerceAtLeast(0)
 
-        // Target language spinner
-        binding.spinnerTargetLang.adapter = ArrayAdapter(
+        // Onboarding language spinner
+        binding.spinnerObLang.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item, targetNames
         )
-        binding.spinnerTargetLang.setSelection(
-            AppPrefs.TARGET_LANGUAGES.indexOfFirst { it.first == prefs.targetLang }.coerceAtLeast(0)
-        )
-        binding.spinnerTargetLang.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+        binding.spinnerObLang.setSelection(langIdx)
+        binding.spinnerObLang.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (updatingSpinners) return
                 val chosen = AppPrefs.TARGET_LANGUAGES[pos].first
                 if (chosen != prefs.targetLang) {
                     prefs.targetLang = chosen
+                    updatingSpinners = true
+                    binding.spinnerTargetLang.setSelection(pos)
+                    updatingSpinners = false
+                    refreshOnboardingStep()
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        binding.btnObSkip.setOnClickListener {
+            prefs.onboardingDone = true
+            showHome()
+        }
+
+        binding.btnObNext.setOnClickListener {
+            if (onboardingStep == 0) {
+                showOnboarding(1)
+            } else {
+                prefs.onboardingDone = true
+                showHome()
+            }
+        }
+
+        binding.btnShowGuide.setOnClickListener {
+            showOnboarding(0)
+        }
+
+        // Collapsible sections on minimalist Home
+        binding.btnToggleAdvanced.setOnClickListener {
+            advancedExpanded = !advancedExpanded
+            binding.advancedContent.visibility = if (advancedExpanded) View.VISIBLE else View.GONE
+            val ui = UiStrings.of(prefs.targetLang)
+            binding.btnToggleAdvanced.text = if (advancedExpanded) ui.advToggleOpen else ui.advToggleClosed
+        }
+
+        binding.tvHistoryHeading.setOnClickListener {
+            historyExpanded = !historyExpanded
+            binding.historyContainer.visibility = if (historyExpanded) View.VISIBLE else View.GONE
+            binding.btnClearHistory.visibility = if (historyExpanded) View.VISIBLE else View.GONE
+            if (historyExpanded) renderHistory()
+        }
+
+        // Home target language spinner
+        binding.spinnerTargetLang.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, targetNames
+        )
+        binding.spinnerTargetLang.setSelection(langIdx)
+        binding.spinnerTargetLang.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (updatingSpinners) return
+                val chosen = AppPrefs.TARGET_LANGUAGES[pos].first
+                if (chosen != prefs.targetLang) {
+                    prefs.targetLang = chosen
+                    updatingSpinners = true
+                    binding.spinnerObLang.setSelection(pos)
+                    updatingSpinners = false
                     refreshUi()
                 }
             }
@@ -121,7 +214,6 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        // Engine spinner listener
         binding.spinnerEngine.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 if (!updatingSpinners && pos in AppPrefs.ENGINE_IDS.indices) {
@@ -131,7 +223,6 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        // Style spinner listener
         binding.spinnerStyle.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 if (!updatingSpinners && pos in AppPrefs.STYLE_IDS.indices) {
@@ -141,7 +232,6 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        // OCR script spinner
         binding.spinnerOcrScript.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item, AppPrefs.OCR_SCRIPTS.map { it.second }
         )
@@ -155,7 +245,6 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        // AI Provider spinner
         binding.spinnerAiProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 if (updatingSpinners || pos !in AppPrefs.AI_PROVIDERS.indices) return
@@ -179,8 +268,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnGetKey.setOnClickListener {
             val pos = binding.spinnerAiProvider.selectedItemPosition.coerceIn(0, AppPrefs.AI_PROVIDERS.lastIndex)
-            val url = AppPrefs.AI_PROVIDERS[pos].keyUrl
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppPrefs.AI_PROVIDERS[pos].keyUrl)))
         }
 
         binding.btnSaveAi.setOnClickListener {
@@ -213,21 +301,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.switchInPlace.isChecked = prefs.inPlaceByDefault
-        binding.switchInPlace.setOnCheckedChangeListener { _, checked ->
-            prefs.inPlaceByDefault = checked
-        }
+        binding.switchInPlace.setOnCheckedChangeListener { _, checked -> prefs.inPlaceByDefault = checked }
 
         binding.switchAutoFlip.isChecked = prefs.smartAutoFlip
-        binding.switchAutoFlip.setOnCheckedChangeListener { _, checked ->
-            prefs.smartAutoFlip = checked
-        }
+        binding.switchAutoFlip.setOnCheckedChangeListener { _, checked -> prefs.smartAutoFlip = checked }
 
         binding.btnGrantOverlay.setOnClickListener {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
             )
-            startActivity(intent)
         }
 
         binding.btnToggleBubble.setOnClickListener {
@@ -242,16 +324,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(
-                    this,
-                    "Hãy cấp quyền Hiển thị trên ứng dụng khác trước.",
-                    Toast.LENGTH_SHORT
-                ).show()
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
+                Toast.makeText(this, "Hãy cấp quyền Hiển thị trên ứng dụng khác trước.", Toast.LENGTH_SHORT).show()
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
                 )
-                startActivity(intent)
                 return@setOnClickListener
             }
 
@@ -318,8 +394,11 @@ class MainActivity : AppCompatActivity() {
         val hasOverlay = Settings.canDrawOverlays(this)
         val running = FloatingTranslateService.isRunning
 
+        if (binding.onboardingContainer.visibility == View.VISIBLE) {
+            refreshOnboardingStep()
+        }
+
         binding.tvSubtitle.text = ui.subtitle
-        binding.tvSettingsHeading.text = ui.settingsHeading
         binding.tvLblTargetLang.text = ui.lblTargetLang
         binding.tvLblSecondaryLang.text = ui.lblSecondaryLang
         binding.tvLblEngine.text = ui.lblEngine
@@ -327,8 +406,8 @@ class MainActivity : AppCompatActivity() {
         binding.tvLblOcrScript.text = ui.lblOcrScript
         binding.switchInPlace.text = ui.swInPlace
         updateDynamicPairLabel()
+        binding.btnToggleAdvanced.text = if (advancedExpanded) ui.advToggleOpen else ui.advToggleClosed
 
-        // Update localized adapters without triggering unintended writes
         updatingSpinners = true
         binding.spinnerEngine.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item, ui.engineLabels
@@ -353,8 +432,6 @@ class MainActivity : AppCompatActivity() {
         syncAiUrlVisibility(AppPrefs.AI_PROVIDERS[provIdx].showBaseUrl)
         updatingSpinners = false
 
-        binding.tvAiHeading.text = ui.aiHeading
-        binding.tvAiDesc.text = ui.aiDesc
         binding.tvLblAiProvider.text = ui.lblAiProvider
         binding.tvLblAiKey.text = ui.lblAiKey
         binding.etAiKey.hint = ui.aiKeyHint
@@ -365,10 +442,9 @@ class MainActivity : AppCompatActivity() {
         binding.btnTestAi.text = ui.btnTestAi
         binding.btnSaveAi.text = ui.btnSaveAi
 
-        binding.tvHistoryHeading.text = ui.historyHeading
+        binding.tvHistoryHeading.text = "▸ ${ui.historyHeading}"
         binding.btnClearHistory.text = ui.btnClear
         binding.btnGrantOverlay.text = ui.btnGrantOverlay
-        binding.tvPrivacyNote.text = ui.privacyNote
 
         binding.tvOverlayPerm.text = if (hasOverlay) ui.permOk else ui.permMissing
         binding.tvOverlayPerm.setTextColor(
@@ -386,7 +462,7 @@ class MainActivity : AppCompatActivity() {
             binding.btnToggleBubble.text = ui.btnStartBubble
         }
 
-        renderHistory()
+        if (historyExpanded) renderHistory()
     }
 
     private fun renderHistory() {
