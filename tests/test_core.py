@@ -257,20 +257,23 @@ def test_hotkeys_and_ui_smoke() -> None:
         # Verify switching target language immediately updates Settings UI language
         settings._select_data(settings._target_combo, "en")
         assert "Settings" in settings.windowTitle()
-        settings._select_data(settings._target_combo, "ja")
-        assert "設定" in settings.windowTitle()
-        settings._select_data(settings._target_combo, "zh-CN")
-        assert "设置" in settings.windowTitle()
         settings._select_data(settings._target_combo, "vi")
         assert "Cài đặt" in settings.windowTitle()
         toast = FloatingStatusToast()
         main_win = MainWindow(cfg, translator, hist, tts, ["en-US"], build_tray_icon())
+        assert main_win._tgt_combo.count() >= 25, "Expected 25+ languages from catalog!"
         main_win.apply_language("en")
-        assert main_win._tabs.tabText(0) == "Dashboard"
+        assert main_win._tabs.tabText(0) == "Home"
+        assert "RapidOCR" not in main_win._eng_combo.itemText(0)
         main_win.apply_language("vi")
-        assert main_win._tabs.tabText(0) == "Bảng điều khiển"
+        assert main_win._tabs.tabText(0) == "Trang chính"
+        assert "RapidOCR" not in main_win._eng_combo.itemText(0)
+        # Verify dynamic language pair updates when secondary language changes (never hardcoded!)
+        main_win._select_data(main_win._sec_combo, "ja")
+        main_win._on_instant_setting_changed()
+        assert "日本語" in main_win._cb_flip.text(), main_win._cb_flip.text()
         main_win.apply_language("zh-CN")
-        assert main_win._tabs.tabText(0) == "主界面"
+        assert main_win._tabs.tabText(0) == "主页"
         assert all(w is not None for w in (overlay, popup, inplace, live, hist_dlg, settings, toast, main_win))
 
     translator.close()

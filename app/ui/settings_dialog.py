@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.autostart import is_autostart_enabled, set_autostart
-from app.config import AppConfig, SOURCE_LANGUAGES, TARGET_LANGUAGES
+from app.config import AppConfig, SOURCE_LANGUAGES, TARGET_LANGUAGES, language_short_name
 from app.i18n import t
 from app.ui.styles import DARK_GLASS_QSS
 
@@ -58,6 +58,7 @@ class SettingsDialog(QDialog):
         for code, name in TARGET_LANGUAGES:
             self._secondary_combo.addItem(name, code)
         self._select_data(self._secondary_combo, config.secondary_lang)
+        self._secondary_combo.currentIndexChanged.connect(self._on_target_preview)
         form.addRow(self._lbl_secondary, self._secondary_combo)
 
         self._lbl_source = QLabel()
@@ -180,6 +181,8 @@ class SettingsDialog(QDialog):
         self._apply_language(lang)
 
     def _apply_language(self, lang: str) -> None:
+        sec = str(self._secondary_combo.currentData() or self._config.secondary_lang)
+        pair = f"{language_short_name(lang)} ⇄ {language_short_name(sec)}"
         self.setWindowTitle(t(lang, "settings_title"))
         self._title_lbl.setText(t(lang, "settings_heading"))
         self._lbl_target.setText(t(lang, "lbl_target_lang"))
@@ -187,8 +190,8 @@ class SettingsDialog(QDialog):
         self._lbl_source.setText(t(lang, "lbl_source_lang"))
         self._lbl_engine.setText(t(lang, "lbl_ocr_engine"))
         self._lbl_winocr.setText(t(lang, "lbl_winocr_lang"))
-        self._lbl_replace_lang.setText(t(lang, "lbl_replace_lang"))
-        self._replace_lang_combo.setItemText(0, t(lang, "replace_lang_auto"))
+        self._lbl_replace_lang.setText(t(lang, "lbl_replace_lang", hk=self._hk_replace.text().strip() or "Alt+T"))
+        self._replace_lang_combo.setItemText(0, t(lang, "replace_lang_auto", pair=pair))
         self._lbl_hk_replace.setText(t(lang, "lbl_hk_replace"))
         self._lbl_hk_snip.setText(t(lang, "lbl_hk_snip"))
         self._lbl_hk_inplace.setText(t(lang, "lbl_hk_inplace"))
@@ -203,7 +206,7 @@ class SettingsDialog(QDialog):
         self._winocr_combo.setItemText(0, t(lang, "winocr_auto"))
         self._add_lang_btn.setText(t(lang, "btn_add_win_lang"))
 
-        self._flip_cb.setText(t(lang, "cb_auto_flip"))
+        self._flip_cb.setText(t(lang, "cb_auto_flip", pair=pair))
         self._freeze_cb.setText(t(lang, "cb_freeze"))
         self._live_inplace_cb.setText(t(lang, "cb_live_inplace"))
         self._auto_copy_cb.setText(t(lang, "cb_auto_copy"))

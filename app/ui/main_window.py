@@ -29,7 +29,12 @@ from PySide6.QtWidgets import (
 )
 
 from app.autostart import is_autostart_enabled, set_autostart
-from app.config import AppConfig, SOURCE_LANGUAGES, TARGET_LANGUAGES
+from app.config import (
+    AppConfig,
+    SOURCE_LANGUAGES,
+    TARGET_LANGUAGES,
+    language_short_name,
+)
 from app.history import TranslationHistory
 from app.i18n import t
 from app.text_norm import normalize_for_translation
@@ -251,9 +256,9 @@ class MainWindow(QMainWindow):
         self._winocr_combo.currentIndexChanged.connect(self._on_instant_setting_changed)
         win_row.addWidget(self._winocr_combo, 1)
 
-        self._add_win_btn = QPushButton("+ Win")
+        self._add_win_btn = QPushButton("+ Thêm")
         self._add_win_btn.setFixedHeight(28)
-        self._add_win_btn.setMinimumWidth(64)
+        self._add_win_btn.setMinimumWidth(68)
         self._add_win_btn.clicked.connect(lambda: os.startfile("ms-settings:regionlanguage"))
         win_row.addWidget(self._add_win_btn)
         grid.addWidget(self._lbl_winocr_dash, 2, 2)
@@ -482,24 +487,27 @@ class MainWindow(QMainWindow):
             f"    {t(lang, 'dash_card_ocr_sub')}"
         )
 
+        pair = f"{language_short_name(lang)} ⇄ {language_short_name(self._config.secondary_lang)}"
+
         self._lbl_lang_section.setText(t(lang, "dash_lang_section"))
         self._lbl_src.setText(t(lang, "lbl_source_lang"))
         self._lbl_tgt.setText(t(lang, "lbl_target_lang"))
         self._lbl_sec.setText(t(lang, "lbl_secondary_lang"))
-        self._lbl_rep_lang.setText(t(lang, "lbl_replace_lang"))
+        self._lbl_rep_lang.setText(t(lang, "lbl_replace_lang", hk=self._config.hotkey_replace))
         self._lbl_eng.setText(t(lang, "lbl_ocr_engine"))
         self._lbl_winocr_dash.setText(t(lang, "lbl_winocr_lang"))
 
         self._src_combo.setItemText(0, t(lang, "src_auto"))
-        self._rep_combo.setItemText(0, t(lang, "replace_lang_auto"))
+        self._rep_combo.setItemText(0, t(lang, "replace_lang_auto", pair=pair))
         self._eng_combo.setItemText(0, t(lang, "eng_auto"))
         self._eng_combo.setItemText(1, t(lang, "eng_rapid"))
         self._eng_combo.setItemText(2, t(lang, "eng_win"))
         self._winocr_combo.setItemText(0, t(lang, "winocr_auto"))
-        self._add_win_btn.setToolTip(t(lang, "btn_add_win_lang"))
+        self._add_win_btn.setText(t(lang, "btn_add_win_lang"))
+        self._add_win_btn.setToolTip(t(lang, "btn_add_win_lang_tip"))
 
         self._cb_live_ar.setText(t(lang, "cb_live_ar_short"))
-        self._cb_flip.setText(t(lang, "cb_flip_short"))
+        self._cb_flip.setText(t(lang, "cb_flip_short", pair=pair))
         self._cb_autocopy.setText(t(lang, "cb_autocopy_short"))
         self._cb_autostart.setText(t(lang, "cb_autostart_short"))
 
@@ -565,6 +573,10 @@ class MainWindow(QMainWindow):
         self._config.smart_auto_flip = self._cb_flip.isChecked()
         self._config.auto_copy_translation = self._cb_autocopy.isChecked()
         self._config.save()
+        # Refresh dynamic {pair} labels immediately when secondary language changes!
+        pair = f"{language_short_name(self._config.target_lang)} ⇄ {language_short_name(self._config.secondary_lang)}"
+        self._cb_flip.setText(t(self._config.target_lang, "cb_flip_short", pair=pair))
+        self._rep_combo.setItemText(0, t(self._config.target_lang, "replace_lang_auto", pair=pair))
 
     def _on_autostart_toggled(self, checked: bool) -> None:
         set_autostart(checked)

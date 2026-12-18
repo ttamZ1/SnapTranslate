@@ -16,7 +16,7 @@ from app.chat_parser import format_chat_html, format_chat_plain
 from app.config import AppConfig
 from app.history import TranslationHistory
 from app.hotkeys import GlobalHotkeyManager
-from app.i18n import t
+from app.i18n import ensure_language_pack_async, t
 from app.input_replace import (
     FloatingStatusToast,
     grab_focused_text,
@@ -62,6 +62,7 @@ class SnapTranslateController(QObject):
     _ocrCopyDone = Signal(int, str, str)
     _snipNotice = Signal(int, str, str)
     _toastRequested = Signal(str, bool)
+    _localePackReady = Signal(str)
 
     def __init__(self, app: QApplication, start_minimized: bool = False) -> None:
         super().__init__()
@@ -84,6 +85,7 @@ class SnapTranslateController(QObject):
 
         self._toast = FloatingStatusToast()
         self._toastRequested.connect(lambda msg, err: self._toast.show_toast(msg, is_error=err))
+        self._localePackReady.connect(self._on_locale_pack_ready)
 
         self._app_icon = build_tray_icon()
         self._main_window = MainWindow(
@@ -274,6 +276,13 @@ class SnapTranslateController(QObject):
         self._inplace.apply_language(lang)
         self._live_frame.apply_language(lang)
         self._main_window.sync_hotkeys_display()
+        # If user selected one of the 30+ languages without a bundled pack (e.g. th, id, fr, ar...),
+        # auto-generate & cache its full native UI pack in the background and hot-refresh!
+        ensure_language_pack_async(lang, self._translator, self._localePackReady.emit)
+
+    def _on_locale_pack_ready(self, ready_lang: str) -> None:
+        if ready_lang == self._config.target_lang:
+            self._apply_ui_language()
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (

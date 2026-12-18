@@ -181,8 +181,9 @@ class MainActivity : AppCompatActivity() {
         binding.tvSettingsHeading.text = ui.settingsHeading
         binding.tvLblTargetLang.text = ui.lblTargetLang
         binding.tvLblOcrScript.text = ui.lblOcrScript
+        val pair = "${AppPrefs.displayName(prefs.targetLang)} ⇄ ${AppPrefs.displayName(prefs.secondaryLang)}"
         binding.switchInPlace.text = ui.swInPlace
-        binding.switchAutoFlip.text = ui.swAutoFlip
+        binding.switchAutoFlip.text = ui.swAutoFlip.replace("{pair}", pair)
         binding.tvHistoryHeading.text = ui.historyHeading
         binding.btnClearHistory.text = ui.btnClear
         binding.btnGrantOverlay.text = ui.btnGrantOverlay

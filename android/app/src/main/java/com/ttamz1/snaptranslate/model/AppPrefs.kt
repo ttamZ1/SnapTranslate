@@ -101,21 +101,46 @@ class AppPrefs(context: Context) {
         val TARGET_LANGUAGES = listOf(
             "vi" to "Tiếng Việt",
             "en" to "English",
-            "zh-CN" to "中文 (Giản thể)",
-            "ja" to "日本語 (Nhật)",
-            "ko" to "한국어 (Hàn)",
+            "zh-CN" to "中文 (简体)",
+            "zh-TW" to "繁體中文",
+            "ja" to "日本語",
+            "ko" to "한국어",
+            "th" to "ไทย",
+            "id" to "Bahasa Indonesia",
+            "ms" to "Bahasa Melayu",
+            "tl" to "Filipino",
+            "km" to "ភាសាខ្មែរ",
+            "lo" to "ລາວ",
+            "my" to "မြန်မာ",
             "fr" to "Français",
             "de" to "Deutsch",
+            "es" to "Español",
+            "pt" to "Português",
+            "it" to "Italiano",
             "ru" to "Русский",
-            "th" to "ไทย"
+            "uk" to "Українська",
+            "pl" to "Polski",
+            "nl" to "Nederlands",
+            "sv" to "Svenska",
+            "tr" to "Türkçe",
+            "ar" to "العربية",
+            "hi" to "हिन्दी",
+            "bn" to "বাংলা",
+            "el" to "Ελληνικά",
+            "cs" to "Čeština",
+            "ro" to "Română"
         )
 
         val OCR_SCRIPTS = listOf(
-            "auto" to "Tự động (Anh / Latin + Trung)",
-            "latin" to "Latin (Anh / Việt / Pháp / Đức)",
-            "chinese" to "Tiếng Trung (Chinese)",
-            "japanese" to "Tiếng Nhật (Japanese)",
-            "korean" to "Tiếng Hàn (Korean)"
+            "auto" to "Tự động / Auto",
+            "latin" to "Latin (EN / VI / FR / DE / ES...)",
+            "chinese" to "中文 (Chinese)",
+            "japanese" to "日本語 (Japanese)",
+            "korean" to "한국어 (Korean)"
         )
+
+        fun displayName(code: String): String {
+            return TARGET_LANGUAGES.firstOrNull { it.first == code }?.second ?: code.uppercase()
+        }
     }
 }
