@@ -169,8 +169,77 @@ QComboBox QAbstractItemView {
     outline: none;
 }
 
-QDialog {
+QDialog, QMainWindow {
+    background-color: #0B1120;
+}
+
+QTabWidget::pane {
+    border: 1px solid rgba(148, 163, 184, 42);
+    border-radius: 12px;
     background-color: #0F172A;
+    top: -1px;
+}
+
+QTabBar::tab {
+    background-color: transparent;
+    color: #94A3B8;
+    padding: 8px 16px;
+    margin-right: 4px;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QTabBar::tab:selected {
+    background-color: #0F172A;
+    color: #38BDF8;
+    border: 1px solid rgba(56, 189, 248, 90);
+    border-bottom: none;
+}
+
+QTabBar::tab:hover:!selected {
+    color: #E2E8F0;
+    background-color: rgba(30, 41, 59, 120);
+}
+
+QFrame#SectionCard {
+    background-color: #131D33;
+    border: 1px solid rgba(148, 163, 184, 38);
+    border-radius: 12px;
+}
+
+QPushButton#ActionTile {
+    background-color: #162238;
+    border: 1px solid rgba(56, 189, 248, 55);
+    border-radius: 12px;
+    padding: 10px 12px;
+    text-align: left;
+    color: #F8FAFC;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+QPushButton#ActionTile:hover {
+    background-color: #1C2C49;
+    border-color: rgba(56, 189, 248, 190);
+}
+
+QPushButton#ActionTile:pressed {
+    background-color: #0F1C33;
+}
+
+QTextEdit#QuickInput, QTextEdit#QuickOutput {
+    background-color: #0B1222;
+    border: 1px solid rgba(148, 163, 184, 55);
+    border-radius: 9px;
+    color: #F8FAFC;
+    font-size: 13px;
+    padding: 8px;
+}
+
+QTextEdit#QuickInput:focus {
+    border-color: #38BDF8;
 }
 
 QLineEdit, QSpinBox {

@@ -22,7 +22,7 @@ def is_autostart_enabled() -> bool:
 
 def set_autostart(enabled: bool) -> bool:
     vbs = Path(APP_DIR) / "Run_SnapTranslate.vbs"
-    cmd = f'wscript.exe "{vbs}"'
+    cmd = f'wscript.exe "{vbs}" --minimized'
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
             if enabled:

@@ -11,6 +11,16 @@
 
 **SnapTranslate** is a free, open-source, zero-API-key screen region translator for **Windows PC** and **Android**. Drag a smooth translucent box over any text on your screen—manga, games, videos, chat apps, PDFs, or unselectable UI—and get instant translations **without saving a single screenshot file to disk or gallery**.
 
+## Screenshots & Demos
+
+| Windows Main Dashboard | Live Chat-Aware In-Place AR (`Alt + W`) |
+|---|---|
+| ![Main Dashboard](docs/images/demo_4_main_dashboard.png) | ![Live AR Telegram](docs/images/demo_1_live_ar_telegram.png) |
+
+| Instant Input Replace (`Alt + T`) & Card (`Alt + X`) | Native Android App (Floating Bubble + ML Kit) |
+|---|---|
+| ![Alt+T Replace](docs/images/demo_2_replace_and_card.png) | ![Android App](docs/images/demo_3_android_and_features.png) |
+
 ---
 
 ## Why SnapTranslate?

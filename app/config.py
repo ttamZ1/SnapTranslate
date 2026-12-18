@@ -48,6 +48,7 @@ class AppConfig:
     show_original_expanded: bool = False
     freeze_on_snip: bool = False
     live_in_place: bool = True
+    start_minimized: bool = False
     live_interval_ms: int = 220
     live_opacity: float = 0.94
     hotkey_snip: str = "Alt+X"

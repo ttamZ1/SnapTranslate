@@ -4,7 +4,17 @@
 
 # ✦ SnapTranslate — Khoanh vùng dịch mượt trên Windows & Android
 
-**SnapTranslate** là bộ ứng dụng dịch màn hình mã nguồn mở (Windows PC + Android) giải quyết những điểm chưa tối ưu của các công cụ hiện có: **khoanh vùng cực mượt không lưu file ảnh chụp, không cần API key, dịch đè trực tiếp tại chỗ (AR Overlay), tự nhận diện bố cục khung chat (Telegram/Discord/Slack), khung dịch trực tiếp tách bảng có thanh cuộn, dịch đảo thông minh, OCR offline và phát âm TTS tích hợp sẵn.**
+**SnapTranslate** là bộ ứng dụng dịch màn hình mã nguồn mở (Windows PC + Android) giải quyết những điểm chưa tối ưu của các công cụ hiện có: **khoanh vùng cực mượt không lưu file ảnh chụp, không cần API key, dịch đè trực tiếp tại chỗ (AR Overlay), tự nhận diện bố cục khung chat (Telegram/Discord/Slack), dịch & tự thay thế thẳng trong ô chat (`Alt+T`), giao diện chính trực quan, OCR offline và phát âm TTS tích hợp sẵn.**
+
+## Hình ảnh thực tế
+
+| Giao diện chính Windows | Live Dịch Đè AR trên Telegram (`Alt + W`) |
+|---|---|
+| ![Giao diện chính](docs/images/demo_4_main_dashboard.png) | ![Live AR Telegram](docs/images/demo_1_live_ar_telegram.png) |
+
+| Tự thay thế ô chat (`Alt + T`) & Thẻ nổi (`Alt + X`) | Ứng dụng Android gốc (Bong bóng nổi + ML Kit) |
+|---|---|
+| ![Alt+T](docs/images/demo_2_replace_and_card.png) | ![Android](docs/images/demo_3_android_and_features.png) |
 
 ---
 

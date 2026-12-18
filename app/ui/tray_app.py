@@ -29,6 +29,7 @@ from app.tts import TtsSpeaker
 from app.ui.history_dialog import HistoryDialog
 from app.ui.inplace_overlay import InPlaceOverlay, RenderedBlock
 from app.ui.live_frame import LiveTranslateFrame
+from app.ui.main_window import MainWindow
 from app.ui.result_popup import ResultPopup
 from app.ui.settings_dialog import SettingsDialog
 from app.ui.snip_overlay import SnipOverlay
@@ -62,7 +63,7 @@ class SnapTranslateController(QObject):
     _snipNotice = Signal(int, str, str)
     _toastRequested = Signal(str, bool)
 
-    def __init__(self, app: QApplication) -> None:
+    def __init__(self, app: QApplication, start_minimized: bool = False) -> None:
         super().__init__()
         self._app = app
         self._config = AppConfig.load()
@@ -83,6 +84,23 @@ class SnapTranslateController(QObject):
 
         self._toast = FloatingStatusToast()
         self._toastRequested.connect(lambda msg, err: self._toast.show_toast(msg, is_error=err))
+
+        self._app_icon = build_tray_icon()
+        self._main_window = MainWindow(
+            config=self._config,
+            translator=self._translator,
+            history=self._history,
+            tts=self._tts,
+            winocr_langs=self._ocr.available_winocr_languages(),
+            app_icon=self._app_icon,
+        )
+        self._main_window.snipRequested.connect(self.trigger_instant_snip)
+        self._main_window.inplaceRequested.connect(self.trigger_inplace_snip)
+        self._main_window.liveRequested.connect(self.trigger_live_select)
+        self._main_window.ocrCopyRequested.connect(self.trigger_ocr_copy)
+        self._main_window.replaceRequested.connect(self.trigger_input_replace)
+        self._main_window.languageChanged.connect(self._on_target_lang_changed)
+        self._main_window.hotkeysOrSettingsChanged.connect(self._on_settings_saved)
 
         self._overlay = SnipOverlay(ui_lang=self._config.target_lang)
         self._overlay.regionSelected.connect(self._on_region_selected)
@@ -130,9 +148,21 @@ class SnapTranslateController(QObject):
         self._ocr.preload_background()
         self._translator.warmup_background()
 
+        if not start_minimized and not self._config.start_minimized:
+            self._main_window.show_and_focus()
+
+    def show_main_window(self, tab_index: int | None = None) -> None:
+        self._main_window.show_and_focus(tab_index)
+
     def _setup_tray(self) -> None:
-        self._tray = QSystemTrayIcon(build_tray_icon(), self)
+        self._tray = QSystemTrayIcon(self._app_icon, self)
         menu = QMenu()
+
+        self._act_open_main = QAction("", menu)
+        self._act_open_main.triggered.connect(lambda: self.show_main_window(0))
+        menu.addAction(self._act_open_main)
+
+        menu.addSeparator()
 
         self._act_snip = QAction("", menu)
         self._act_snip.triggered.connect(self.trigger_instant_snip)
@@ -220,6 +250,7 @@ class SnapTranslateController(QObject):
     def _apply_ui_language(self) -> None:
         """Synchronize the entire application's UI language with the primary target language."""
         lang = self._config.target_lang
+        self._act_open_main.setText(t(lang, "tray_open_main"))
         self._act_snip.setText(t(lang, "tray_snip", hk=self._config.hotkey_snip))
         self._act_replace.setText(t(lang, "tray_replace", hk=self._config.hotkey_replace))
         self._act_inplace.setText(t(lang, "tray_inplace", hk=self._config.hotkey_inplace))
@@ -242,13 +273,14 @@ class SnapTranslateController(QObject):
         self._popup.set_target_lang(lang)
         self._inplace.apply_language(lang)
         self._live_frame.apply_language(lang)
+        self._main_window.sync_hotkeys_display()
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (
             QSystemTrayIcon.ActivationReason.Trigger,
             QSystemTrayIcon.ActivationReason.DoubleClick,
         ):
-            self.trigger_instant_snip()
+            self.show_main_window()
 
     def _begin_snip(self, mode: str, hint_key: str) -> None:
         self._snip_mode = mode
@@ -683,16 +715,10 @@ class SnapTranslateController(QObject):
         self._live_frame.start_around_rect(global_rect)
 
     def open_history(self) -> None:
-        dlg = HistoryDialog(self._history, self._tts, ui_lang=self._config.target_lang)
-        dlg.exec()
+        self.show_main_window(tab_index=2)
 
     def open_settings(self) -> None:
-        dlg = SettingsDialog(
-            self._config,
-            winocr_langs=self._ocr.available_winocr_languages(),
-        )
-        dlg.settingsSaved.connect(self._on_settings_saved)
-        dlg.exec()
+        self.show_main_window(tab_index=1)
 
     def _on_settings_saved(self) -> None:
         self._register_hotkeys()
@@ -701,6 +727,7 @@ class SnapTranslateController(QObject):
     def quit_app(self) -> None:
         self._tts.stop()
         self._toast.hide()
+        self._main_window.hide()
         self._live_frame.stop_and_hide()
         self._inplace.hide()
         self._overlay.hide()

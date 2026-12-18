@@ -194,6 +194,7 @@ def test_hotkeys_and_ui_smoke() -> None:
     from app.ui.history_dialog import HistoryDialog
     from app.ui.inplace_overlay import InPlaceOverlay, RenderedBlock
     from app.ui.live_frame import LiveTranslateFrame
+    from app.ui.main_window import MainWindow
     from app.ui.result_popup import ResultPopup
     from app.ui.settings_dialog import SettingsDialog
     from app.ui.snip_overlay import SnipOverlay
@@ -263,7 +264,14 @@ def test_hotkeys_and_ui_smoke() -> None:
         settings._select_data(settings._target_combo, "vi")
         assert "Cài đặt" in settings.windowTitle()
         toast = FloatingStatusToast()
-        assert all(w is not None for w in (overlay, popup, inplace, live, hist_dlg, settings, toast))
+        main_win = MainWindow(cfg, translator, hist, tts, ["en-US"], build_tray_icon())
+        main_win.apply_language("en")
+        assert main_win._tabs.tabText(0) == "Dashboard"
+        main_win.apply_language("vi")
+        assert main_win._tabs.tabText(0) == "Bảng điều khiển"
+        main_win.apply_language("zh-CN")
+        assert main_win._tabs.tabText(0) == "主界面"
+        assert all(w is not None for w in (overlay, popup, inplace, live, hist_dlg, settings, toast, main_win))
 
     translator.close()
     app.quit()
