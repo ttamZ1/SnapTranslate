@@ -69,7 +69,7 @@ class SnapTranslateController(QObject):
         self._app = app
         self._config = AppConfig.load()
         self._ocr = HybridOcrEngine()
-        self._translator = TranslatorService()
+        self._translator = TranslatorService(config=self._config)
         self._history = TranslationHistory()
         self._tts = TtsSpeaker()
         self._hotkeys = GlobalHotkeyManager()
@@ -332,17 +332,16 @@ class SnapTranslateController(QObject):
                     self._toastRequested.emit(t(ui_lang, "replace_empty"), True)
                     return
 
-                normalized = normalize_for_translation(raw_text)
                 if replace_mode and replace_mode != "auto_flip":
                     tr = self._translator.translate(
-                        normalized,
+                        raw_text,
                         target_lang=replace_mode,
                         source_lang="auto",
                         smart_auto_flip=False,
                     )
                 else:
                     tr = self._translator.translate(
-                        normalized,
+                        raw_text,
                         target_lang=ui_lang,
                         source_lang="auto",
                         smart_auto_flip=True,
@@ -356,7 +355,7 @@ class SnapTranslateController(QObject):
 
                 paste_replacement_text(translated, orig_clip)
                 ms = int((time.perf_counter() - t0) * 1000)
-                self._history.add(tr.detected_source, tr.target_lang, raw_text, translated, "Input Replace")
+                self._history.add(tr.detected_source, tr.target_lang, raw_text, translated, tr.provider or "Replace")
                 self._toastRequested.emit(
                     t(
                         ui_lang,
@@ -445,7 +444,7 @@ class SnapTranslateController(QObject):
                     engine_label = ocr_res.engine
 
                     if ocr_res.is_chat and mode in ("instant", "inplace"):
-                        chat_msgs, detected_src, _prov = self._translator.translate_chat_messages(
+                        chat_msgs, detected_src, prov = self._translator.translate_chat_messages(
                             ocr_res.chat_messages,
                             target_lang=target_lang,
                             source_lang=source_lang,
@@ -457,7 +456,7 @@ class SnapTranslateController(QObject):
                         rich_html = format_chat_html(chat_msgs, compact=False)
                         final_tgt = target_lang
                         flipped = False
-                        engine_label = f"Chat ({len(chat_msgs)}) · {ocr_res.engine}"
+                        engine_label = f"Chat ({len(chat_msgs)}) · {prov}"
                         for msg in chat_msgs:
                             if msg.reply_rect and msg.translated_reply:
                                 rx0, ry0, rx1, ry1 = msg.reply_rect
@@ -489,7 +488,7 @@ class SnapTranslateController(QObject):
                                 )
                     elif mode == "inplace" and ocr_res.blocks and len(ocr_res.blocks) <= 18:
                         tr_list = self._translator.translate_batch(
-                            [normalize_for_translation(blk.text) for blk in ocr_res.blocks],
+                            [blk.text for blk in ocr_res.blocks],
                             target_lang=target_lang,
                             source_lang=source_lang,
                             smart_auto_flip=smart_flip,
@@ -513,11 +512,12 @@ class SnapTranslateController(QObject):
                         detected_src = first_tr.detected_source
                         final_tgt = first_tr.target_lang
                         flipped = first_tr.auto_flipped
+                        engine_label = first_tr.provider or engine_label
                     else:
                         # Card Popup (Alt+X): ALWAYS translate the full merged text cohesively in 1 request
                         # so sentences keep full grammar & context instead of fragmenting per-box!
                         tr = self._translator.translate(
-                            normalize_for_translation(ocr_res.text),
+                            ocr_res.text,
                             target_lang=target_lang,
                             source_lang=source_lang,
                             smart_auto_flip=smart_flip,
@@ -527,6 +527,7 @@ class SnapTranslateController(QObject):
                         detected_src = tr.detected_source
                         final_tgt = tr.target_lang
                         flipped = tr.auto_flipped
+                        engine_label = tr.provider or engine_label
                         self._last_raw_blocks = list(ocr_res.blocks)
                         self._last_img_size = (max(1, img.width), max(1, img.height))
                         if len(ocr_res.blocks) == 1:
@@ -638,7 +639,7 @@ class SnapTranslateController(QObject):
                 sx = rect.width() / max(1, img_w)
                 sy = rect.height() / max(1, img_h)
                 tr_list = self._translator.translate_batch(
-                    [normalize_for_translation(b.text) for b in raw_blocks[:18]],
+                    [b.text for b in raw_blocks[:18]],
                     target_lang=target_lang,
                     source_lang=source_lang,
                     smart_auto_flip=smart_flip,
@@ -724,12 +725,13 @@ class SnapTranslateController(QObject):
         self._live_frame.start_around_rect(global_rect)
 
     def open_history(self) -> None:
-        self.show_main_window(tab_index=2)
+        self.show_main_window(tab_index=3)
 
     def open_settings(self) -> None:
-        self.show_main_window(tab_index=1)
+        self.show_main_window(tab_index=2)
 
     def _on_settings_saved(self) -> None:
+        self._translator.clear_cache()
         self._register_hotkeys()
         self._apply_ui_language()
 

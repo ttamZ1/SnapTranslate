@@ -340,16 +340,18 @@ class FloatingTranslateService : Service() {
                 val target = prefs.targetLang
                 val secondary = prefs.secondaryLang
                 val autoFlip = prefs.smartAutoFlip
+                val engineCfg = prefs.toEngineConfig()
 
                 val translatedBlocks = withContext(Dispatchers.IO) {
-                    if (ocrOutput.blocks.isNotEmpty() && ocrOutput.blocks.size <= 14) {
+                    if (prefs.inPlaceByDefault && ocrOutput.blocks.isNotEmpty() && ocrOutput.blocks.size <= 14) {
                         ocrOutput.blocks.map { blk ->
                             async {
                                 val res = translator.translate(
                                     text = blk.text,
                                     targetLang = target,
                                     smartAutoFlip = autoFlip,
-                                    secondaryLang = secondary
+                                    secondaryLang = secondary,
+                                    engineConfig = engineCfg
                                 )
                                 Triple(blk, res, Rect(
                                     region.left + blk.rect.left,
@@ -368,6 +370,7 @@ class FloatingTranslateService : Service() {
                 val detectedSrc: String
                 val finalTarget: String
                 val flipped: Boolean
+                val providerName: String
 
                 if (translatedBlocks.isNotEmpty()) {
                     fullTranslated = translatedBlocks.joinToString("\n") { it.second.translatedText }
@@ -375,6 +378,7 @@ class FloatingTranslateService : Service() {
                     detectedSrc = first.detectedSource
                     finalTarget = first.targetLang
                     flipped = first.autoFlipped
+                    providerName = first.provider
                     lastInPlaceBlocks = translatedBlocks.map { (blk, res, screenRect) ->
                         InPlaceTranslatedBlock(screenRect, res.translatedText, blk.bgColor, blk.fgColor)
                     }
@@ -384,14 +388,33 @@ class FloatingTranslateService : Service() {
                             text = ocrOutput.fullText,
                             targetLang = target,
                             smartAutoFlip = autoFlip,
-                            secondaryLang = secondary
+                            secondaryLang = secondary,
+                            engineConfig = engineCfg
                         )
                     }
                     fullTranslated = tr.translatedText
                     detectedSrc = tr.detectedSource
                     finalTarget = tr.targetLang
                     flipped = tr.autoFlipped
-                    lastInPlaceBlocks = emptyList()
+                    providerName = tr.provider
+                    lastInPlaceBlocks = if (ocrOutput.blocks.size == 1) {
+                        val b0 = ocrOutput.blocks.first()
+                        listOf(
+                            InPlaceTranslatedBlock(
+                                Rect(
+                                    region.left + b0.rect.left,
+                                    region.top + b0.rect.top,
+                                    region.left + b0.rect.right,
+                                    region.top + b0.rect.bottom
+                                ),
+                                fullTranslated,
+                                b0.bgColor,
+                                b0.fgColor
+                            )
+                        )
+                    } else {
+                        emptyList()
+                    }
                 }
 
                 val elapsed = System.currentTimeMillis() - t0
@@ -410,7 +433,7 @@ class FloatingTranslateService : Service() {
                         original = ocrOutput.fullText,
                         detectedLang = detectedSrc,
                         targetLang = finalTarget,
-                        meta = "${ocrOutput.engineLabel} · ${elapsed}ms",
+                        meta = "$providerName · ${elapsed}ms",
                         canInPlace = lastInPlaceBlocks.isNotEmpty()
                     )
                 }

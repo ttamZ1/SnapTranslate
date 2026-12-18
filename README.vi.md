@@ -4,17 +4,17 @@
 
 # ✦ SnapTranslate — Khoanh vùng dịch mượt trên Windows & Android
 
-**SnapTranslate** là bộ ứng dụng dịch màn hình mã nguồn mở (Windows PC + Android) giải quyết những điểm chưa tối ưu của các công cụ hiện có: **khoanh vùng cực mượt không lưu file ảnh chụp, không cần API key, dịch đè trực tiếp tại chỗ (AR Overlay), tự nhận diện bố cục khung chat (Telegram/Discord/Slack), dịch & tự thay thế thẳng trong ô chat (`Alt+T`), giao diện chính trực quan, OCR offline và phát âm TTS tích hợp sẵn.**
+**SnapTranslate** là bộ ứng dụng dịch màn hình mã nguồn mở (Windows PC + Android) hỗ trợ **30+ ngôn ngữ**, **Dịch AI thông minh theo ngữ cảnh** (hỗ trợ miễn phí Google Gemini / Groq / OpenRouter, DeepSeek, ChatGPT, DeepL hoặc AI chạy trên máy Ollama/LM Studio), **4 văn phong dịch**, **Từ điển riêng cho tiếng lóng/thuật ngữ**, cùng bộ dịch **Microsoft miễn phí không cần mã** vượt trội hơn Google Dịch thô — kèm dịch đè trực tiếp, nhận diện khung chat Telegram/Discord, dịch & thay thẳng ô chat (`Alt+T`), không lưu ảnh chụp.
 
 ## Hình ảnh thực tế
 
-| Giao diện chính Windows | Live Dịch Đè AR trên Telegram (`Alt + W`) |
+| Giao diện chính Windows | Cài đặt Dịch AI & Từ điển riêng |
 |---|---|
-| ![Giao diện chính](docs/images/demo_4_main_dashboard.png) | ![Live AR Telegram](docs/images/demo_1_live_ar_telegram.png) |
+| ![Giao diện chính](docs/images/demo_4_main_dashboard.png) | ![Dịch AI và Từ điển](docs/images/demo_5_ai_and_glossary.png) |
 
-| Tự thay thế ô chat (`Alt + T`) & Thẻ nổi (`Alt + X`) | Ứng dụng Android gốc (Bong bóng nổi + ML Kit) |
+| Live Dịch Đè trên Telegram (`Alt + W`) | Tự thay thế ô chat (`Alt + T`) & Thẻ nổi (`Alt + X`) |
 |---|---|
-| ![Alt+T](docs/images/demo_2_replace_and_card.png) | ![Android](docs/images/demo_3_android_and_features.png) |
+| ![Live AR Telegram](docs/images/demo_1_live_ar_telegram.png) | ![Alt+T](docs/images/demo_2_replace_and_card.png) |
 
 ---
 
@@ -34,6 +34,11 @@
 ---
 
 ## 1. Windows PC (`app/`, `main.py`)
+
+### Điểm nổi bật mới (Dịch chuẩn tự nhiên, không còn kiểu dịch máy cứng nhắc)
+- **Dịch AI thông minh (Chuẩn như người bản xứ):** Hỗ trợ 1-click chọn **Google Gemini (Miễn phí)**, **Groq AI (Miễn phí · siêu tốc)**, **DeepSeek**, **OpenRouter**, **ChatGPT**, **DeepL**, hoặc **AI chạy ngay trên máy (Ollama / LM Studio)**. Dịch nhiều tin nhắn chat cùng lúc theo ngữ cảnh hội thoại và cho phép chọn **4 văn phong** (*Tự nhiên / Chuẩn mực / Ngắn gọn / Sát nghĩa*).
+- **Miễn phí không cần mã vẫn dịch chuẩn hơn hẳn:** Mặc định dùng **Microsoft Neural + chuẩn hóa viết tắt/tiếng lóng + Từ điển riêng** (tự bảo vệ tên riêng & thuật ngữ như `Antigravity`, `slot`, `acc bug`, `25刀` → `$25`, `1tr6` → `1,6 triệu`).
+- **30+ ngôn ngữ & Giao diện dễ hiểu cho mọi người:** Đổi ngôn ngữ dịch là toàn bộ phần mềm tự đổi theo, nhãn cặp dịch tự động cập nhật theo đúng ngôn ngữ đã chọn.
 
 ### Phím tắt mặc định
 - **`Alt + X`** — Khoanh vùng dịch nhanh (Thẻ nổi Fluent Glass, hỗ trợ đa màn hình & mọi tỷ lệ DPI, nhận diện tiếng Anh siêu tốc ~30ms qua WinRT OCR)

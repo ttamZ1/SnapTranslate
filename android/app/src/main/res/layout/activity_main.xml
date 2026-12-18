@@ -25,7 +25,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Khoanh vùng dịch mượt trên màn hình · OCR offline ML Kit · Không lưu ảnh chụp"
+            android:text="Khoanh chữ trên màn hình để dịch chuẩn tự nhiên · Không lưu ảnh chụp"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
@@ -33,7 +33,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="16dp"
             android:background="@drawable/bg_glass_card"
             android:orientation="vertical"
             android:padding="16dp">
@@ -52,7 +52,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="1. Quyền hiển thị trên ứng dụng khác: Chưa cấp"
+                android:text="Quyền hiển thị trên ứng dụng khác"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
 
@@ -79,11 +79,11 @@
                 app:strokeColor="@color/accent_cyan" />
         </LinearLayout>
 
-        <!-- Settings Card -->
+        <!-- Language & Quality Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_glass_card"
             android:orientation="vertical"
             android:padding="16dp">
@@ -92,7 +92,7 @@
                 android:id="@+id/tvSettingsHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Cấu hình dịch &amp; OCR"
+                android:text="Ngôn ngữ &amp; Chất lượng dịch"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -101,8 +101,8 @@
                 android:id="@+id/tvLblTargetLang"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="Ngôn ngữ dịch đích"
+                android:layout_marginTop="10dp"
+                android:text="Dịch sang (&amp; ngôn ngữ ứng dụng)"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -113,11 +113,56 @@
                 android:layout_marginTop="4dp" />
 
             <TextView
+                android:id="@+id/tvLblSecondaryLang"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Ngôn ngữ dịch ngược"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <Spinner
+                android:id="@+id/spinnerSecondaryLang"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="4dp" />
+
+            <TextView
+                android:id="@+id/tvLblEngine"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Kiểu dịch"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <Spinner
+                android:id="@+id/spinnerEngine"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="4dp" />
+
+            <TextView
+                android:id="@+id/tvLblStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Văn phong dịch"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <Spinner
+                android:id="@+id/spinnerStyle"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="4dp" />
+
+            <TextView
                 android:id="@+id/tvLblOcrScript"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Bộ nhận diện chữ offline (ML Kit)"
+                android:layout_marginTop="8dp"
+                android:text="Kiểu chữ đang đọc trên màn hình"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -131,24 +176,211 @@
                 android:id="@+id/switchInPlace"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Mặc định Dịch đè tại chỗ (AR Overlay)"
+                android:layout_marginTop="8dp"
+                android:text="Hiện bản dịch đè trực tiếp lên chữ gốc"
                 android:textColor="@color/text_primary" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
                 android:id="@+id/switchAutoFlip"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Dịch đảo thông minh (Việt ⇄ Anh tự động)"
+                android:layout_marginTop="4dp"
+                android:text="Tự động dịch ngược"
                 android:textColor="@color/text_primary" />
+        </LinearLayout>
+
+        <!-- Smart AI & Personal Glossary Card -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_glass_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:id="@+id/tvAiHeading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="✨ Dịch AI thông minh &amp; Từ điển riêng"
+                android:textColor="@color/accent_cyan"
+                android:textSize="15.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvAiDesc"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvLblAiProvider"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Dịch vụ AI"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <Spinner
+                android:id="@+id/spinnerAiProvider"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="4dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvLblAiKey"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Mã khóa (Key)"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/btnGetKey"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:padding="4dp"
+                    android:text="🔑 Lấy mã miễn phí"
+                    android:textColor="@color/accent_cyan"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/etAiKey"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="#0F172A"
+                android:hint="Dán mã khóa vào đây..."
+                android:inputType="textPassword"
+                android:padding="10dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="#64748B"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvLblAiModel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Phiên bản AI"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/etAiModel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="#0F172A"
+                android:inputType="textNoSuggestions"
+                android:padding="10dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="#64748B"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvLblAiUrl"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Địa chỉ máy chủ"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <EditText
+                android:id="@+id/etAiUrl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="#0F172A"
+                android:hint="http://192.168.1.100:11434/v1"
+                android:inputType="textUri"
+                android:padding="10dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="#64748B"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvLblGlossary"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Từ điển riêng (từ gốc = nghĩa chuẩn)"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/etGlossary"
+                android:layout_width="match_parent"
+                android:layout_height="96dp"
+                android:layout_marginTop="4dp"
+                android:background="#0F172A"
+                android:gravity="top|start"
+                android:inputType="textMultiLine"
+                android:padding="10dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="#64748B"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:id="@+id/tvAiTestStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTestAi"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:text="✨ Thử dịch"
+                    android:textColor="@color/accent_cyan"
+                    app:cornerRadius="10dp"
+                    app:strokeColor="@color/accent_cyan" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSaveAi"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Lưu AI &amp; Từ điển"
+                    android:textColor="#082F49"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/accent_cyan"
+                    app:cornerRadius="10dp" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- History Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_glass_card"
             android:orientation="vertical"
             android:padding="16dp">
@@ -193,7 +425,6 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:layout_marginBottom="20dp"
-            android:text="Lưu ý: Ảnh vùng khoanh chỉ đọc tạm trong RAM rồi hủy ngay, không lưu vào Thư viện ảnh. Ứng dụng dùng MediaProjection chuẩn Android nên tôn trọng cơ chế FLAG_SECURE/DRM."
             android:textColor="@color/text_secondary"
             android:textSize="11.5sp" />
 

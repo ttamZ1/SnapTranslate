@@ -10,6 +10,38 @@ import org.junit.Test
 class TranslationClientTest {
 
     @Test
+    fun parseMicrosoftEdgeResponseCleanly() {
+        val body = """[{"detectedLanguage":{"language":"zh-Hans","score":1.0},"translations":[{"text":"Nếu Team hay, Twitter sẽ bùng nổ","to":"vi"}]}]"""
+        val res = TranslationClient.parseMicrosoftEdgeResponse(body, "vi", "auto")
+        assertNotNull(res)
+        assertEquals("Nếu Team hay, Twitter sẽ bùng nổ", res!!.translatedText)
+        assertEquals("zh-CN", res.detectedSource)
+        assertEquals("Microsoft", res.provider)
+    }
+
+    @Test
+    fun parseAiJsonWithThinkingBlockAndFences() {
+        val raw = "<think>analyzing slang</think>\n```json\n{\"src\":\"zh-CN\",\"out\":\"Gói Team 25 đô 1 slot\",\"flipped\":false}\n```"
+        val obj = TranslationClient.extractJsonObject(raw)
+        assertNotNull(obj)
+        assertEquals("Gói Team 25 đô 1 slot", obj!!.optString("out"))
+        assertEquals("zh-CN", obj.optString("src"))
+    }
+
+    @Test
+    fun normalizeSlangAndGlossaryShield() {
+        assertTrue(TranslationClient.normalizeChatSlang("team 25刀一个席位").contains("$25"))
+        assertTrue(TranslationClient.normalizeChatSlang("gemini vt3 220%收").contains("求购 220%"))
+        assertTrue(TranslationClient.normalizeChatSlang("loại ko share giá 1tr6").contains("1,6 triệu"))
+
+        val gloss = TranslationClient.parseGlossary("反重力 = Antigravity\n席位 = slot")
+        val (shielded, restores) = TranslationClient.applyGlossaryShield("只能反重力买席位", gloss, "vi")
+        assertTrue(shielded.contains("SNAPGLOSS"))
+        val restored = TranslationClient.restoreGlossaryShield("Chỉ dùng ${restores[0].first} mua ${restores[1].first}", restores)
+        assertTrue(restored.contains("Antigravity") && restored.contains("slot"))
+    }
+
+    @Test
     fun parseClients5AutoDetectResponse() {
         val body = """[["Xin chào thế giới","en"]]"""
         val res = TranslationClient.parseClients5Response(body, "vi", "auto")
@@ -44,6 +76,7 @@ class TranslationClientTest {
         assertEquals("ja", TranslationClient.guessLangFromScript("こんにちは世界"))
         assertEquals("ko", TranslationClient.guessLangFromScript("안녕하세요"))
         assertEquals("en", TranslationClient.guessLangFromScript("Hello world"))
+        assertEquals("zh-Hans", TranslationClient.explicitScriptHintForEdge("gemini vt3 220%收"))
     }
 
     @Test

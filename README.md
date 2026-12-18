@@ -9,17 +9,17 @@
 ![Kotlin](https://img.shields.io/badge/Android-Kotlin%20%7C%20ML%20Kit%20Offline-22C55E?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-64748B?style=flat-square)
 
-**SnapTranslate** is a free, open-source, zero-API-key screen region translator for **Windows PC** and **Android**. Drag a smooth translucent box over any text on your screen—manga, games, videos, chat apps, PDFs, or unselectable UI—and get instant translations **without saving a single screenshot file to disk or gallery**.
+**SnapTranslate** is a free, open-source screen region translator for **Windows PC** and **Android** with **30+ languages**, **Smart Context-Aware AI Translation** (free Google Gemini / Groq / OpenRouter, DeepSeek, ChatGPT, DeepL, or offline Ollama/LM Studio), **Personal Glossary**, and an upgraded **zero-key Microsoft Neural** default engine. Drag a smooth translucent box over any text on your screen—manga, games, videos, chat apps, PDFs, or unselectable UI—and get natural translations **without saving a single screenshot file to disk or gallery**.
 
 ## Screenshots & Demos
 
-| Windows Main Dashboard | Live Chat-Aware In-Place AR (`Alt + W`) |
+| Windows Main Dashboard | Smart AI & Personal Glossary |
 |---|---|
-| ![Main Dashboard](docs/images/demo_4_main_dashboard.png) | ![Live AR Telegram](docs/images/demo_1_live_ar_telegram.png) |
+| ![Main Dashboard](docs/images/demo_4_main_dashboard.png) | ![Smart AI and Glossary](docs/images/demo_5_ai_and_glossary.png) |
 
-| Instant Input Replace (`Alt + T`) & Card (`Alt + X`) | Native Android App (Floating Bubble + ML Kit) |
+| Live Chat-Aware Overlay (`Alt + W`) | Instant Input Replace (`Alt + T`) & Android App |
 |---|---|
-| ![Alt+T Replace](docs/images/demo_2_replace_and_card.png) | ![Android App](docs/images/demo_3_android_and_features.png) |
+| ![Live AR Telegram](docs/images/demo_1_live_ar_telegram.png) | ![Alt+T Replace](docs/images/demo_2_replace_and_card.png) |
 
 ---
 
@@ -49,7 +49,7 @@ flowchart LR
     C -- "Black Frame" --> D["Clear User Notice"]
     C -- "Normal Frame" --> E["Local Offline OCR\n(RapidOCR + WinRT OCR / ML Kit v2)"]
     E --> F["Layout & Color Analysis\n(Chat Bubbles / Per-Block WCAG Colors)"]
-    F --> G["Multi-Endpoint Translator + Auto-Flip\n(Google Translate + MyMemory + LRU Cache)"]
+    F --> G["Multi-Engine Translator + Tone + Glossary\n(Smart AI: Gemini/Groq/DeepSeek/Local · DeepL · Microsoft Neural · Google)"]
     G --> H["Fluent Glass Card / In-Place AR /\nDocked Live Panel / TTS / Local History"]
 ```
 
@@ -58,6 +58,8 @@ flowchart LR
 ## 1. Windows Desktop (`app/`, `main.py`)
 
 ### Key Features
+- **Smart Context-Aware AI Translation + 4 Tones + Personal Glossary:** Works out of the box with zero API keys using **Microsoft Neural + chat slang normalization + custom glossary shielding**, or paste a free **Google Gemini / Groq / OpenRouter** key (or connect **DeepSeek / ChatGPT / DeepL / local Ollama & LM Studio**) for truly natural, native-sounding translations that understand chat slang, conversation context, and 4 tones (*Natural / Polished / Concise / Literal*).
+- **30+ Languages & Auto-Synced Plain UI:** Data-driven language catalog (`app/data/languages.json`) with dynamic reverse pairs and everyday jargon-free labels across all 30 languages.
 - **`Alt + X` — Instant Region Translate (Floating Fluent Card):** Smooth translucent cutout overlay across multi-monitor & mixed-DPI setups (100% / 125% / 150% / 200%) with pixel-exact Win32 coordinate mapping and **~30ms native WinRT OCR fast-path** for English.
 - **`Alt + T` — Instant Input Translate & Replace (Zero-OCR Chat Reply):** Type in your native language inside **any** input box (Telegram, Discord, Slack, Chrome, games), press `Alt + T`, and SnapTranslate translates (~80ms, expanding chat shorthand like `1tr6` → `1.6 million`) and **replaces the text directly in place**—just hit Enter to send (and `Ctrl + Z` to undo anytime).
 - **`Alt + Z` — In-Place AR Overlay:** Samples each text block's local background color, picks a high-contrast WCAG foreground color, and renders auto-fitted translated pills directly over the original text.

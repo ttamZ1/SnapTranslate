@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 import os
 import threading
+import time
+import webbrowser
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QIcon
@@ -30,21 +33,24 @@ from PySide6.QtWidgets import (
 
 from app.autostart import is_autostart_enabled, set_autostart
 from app.config import (
+    AI_PROVIDERS_CATALOG,
     AppConfig,
     SOURCE_LANGUAGES,
     TARGET_LANGUAGES,
+    ai_provider_label,
+    get_ai_provider,
     language_short_name,
 )
+from app.glossary import entries_to_text, parse_glossary_text, reset_glossary, save_glossary
 from app.history import TranslationHistory
 from app.i18n import t
-from app.text_norm import normalize_for_translation
 from app.translator import TranslatorService
 from app.tts import TtsSpeaker
 from app.ui.styles import DARK_GLASS_QSS
 
 
 class MainWindow(QMainWindow):
-    """Primary desktop control center for languages, modes, hotkeys, quick text translate & history."""
+    """Primary desktop control center for languages, Smart AI, glossary, hotkeys, quick box & history."""
 
     snipRequested = Signal()
     inplaceRequested = Signal()
@@ -54,6 +60,8 @@ class MainWindow(QMainWindow):
     languageChanged = Signal(str)
     hotkeysOrSettingsChanged = Signal()
     _quickResultReady = Signal(str, str, str)  # (translated, badge, err)
+    _aiTestDone = Signal(bool, str, int)
+    _modelsLoaded = Signal(object, str)  # (list[str], err)
 
     def __init__(
         self,
@@ -76,8 +84,8 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("SnapTranslate")
         self.setWindowIcon(app_icon)
         self.setStyleSheet(DARK_GLASS_QSS)
-        self.resize(820, 700)
-        self.setMinimumSize(720, 610)
+        self.resize(840, 720)
+        self.setMinimumSize(740, 620)
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -91,9 +99,18 @@ class MainWindow(QMainWindow):
 
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(10)
         brand = QLabel("✦ SnapTranslate")
         brand.setStyleSheet("font-size: 21px; font-weight: 800; color: #38BDF8;")
-        title_col.addWidget(brand)
+        brand_row.addWidget(brand)
+
+        self._engine_pill_btn = QPushButton()
+        self._engine_pill_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._engine_pill_btn.clicked.connect(lambda: self._tabs.setCurrentIndex(1))
+        brand_row.addWidget(self._engine_pill_btn)
+        brand_row.addStretch(1)
+        title_col.addLayout(brand_row)
 
         self._status_lbl = QLabel()
         self._status_lbl.setStyleSheet("font-size: 12px; color: #22C55E; font-weight: 600;")
@@ -111,12 +128,13 @@ class MainWindow(QMainWindow):
 
         root.addLayout(header)
 
-        # ---- 3 Main Tabs ----
+        # ---- 4 Main Tabs ----
         self._tabs = QTabWidget()
         self._tabs.currentChanged.connect(self._on_tab_changed)
         root.addWidget(self._tabs, 1)
 
         self._build_dashboard_tab()
+        self._build_ai_glossary_tab()
         self._build_advanced_tab()
         self._build_history_tab()
 
@@ -126,10 +144,12 @@ class MainWindow(QMainWindow):
         root.addWidget(self._footer_hint)
 
         self._quickResultReady.connect(self._apply_quick_result)
+        self._aiTestDone.connect(self._on_ai_test_done)
+        self._modelsLoaded.connect(self._on_models_loaded)
         self.apply_language(config.target_lang)
 
     # ------------------------------------------------------------------
-    # TAB 1: DASHBOARD (Quick Actions + Language Controls + Quick Box)
+    # TAB 1: DASHBOARD (Quick Actions + Language/Engine/Style + Quick Box)
     # ------------------------------------------------------------------
     def _build_dashboard_tab(self) -> None:
         tab = QWidget()
@@ -147,37 +167,37 @@ class MainWindow(QMainWindow):
 
         self._tile_snip = QPushButton()
         self._tile_snip.setObjectName("ActionTile")
-        self._tile_snip.setMinimumHeight(58)
+        self._tile_snip.setMinimumHeight(56)
         self._tile_snip.clicked.connect(lambda: self._run_overlay_action(self.snipRequested))
         tiles_row.addWidget(self._tile_snip, 0, 0)
 
         self._tile_live = QPushButton()
         self._tile_live.setObjectName("ActionTile")
-        self._tile_live.setMinimumHeight(58)
+        self._tile_live.setMinimumHeight(56)
         self._tile_live.clicked.connect(lambda: self._run_overlay_action(self.liveRequested))
         tiles_row.addWidget(self._tile_live, 0, 1)
 
         self._tile_inplace = QPushButton()
         self._tile_inplace.setObjectName("ActionTile")
-        self._tile_inplace.setMinimumHeight(58)
+        self._tile_inplace.setMinimumHeight(56)
         self._tile_inplace.clicked.connect(lambda: self._run_overlay_action(self.inplaceRequested))
         tiles_row.addWidget(self._tile_inplace, 0, 2)
 
         self._tile_replace = QPushButton()
         self._tile_replace.setObjectName("ActionTile")
-        self._tile_replace.setMinimumHeight(52)
-        self._tile_replace.clicked.connect(lambda: self._tabs.setCurrentIndex(1))
+        self._tile_replace.setMinimumHeight(50)
+        self._tile_replace.clicked.connect(lambda: self._tabs.setCurrentIndex(2))
         tiles_row.addWidget(self._tile_replace, 1, 0, 1, 2)
 
         self._tile_ocr = QPushButton()
         self._tile_ocr.setObjectName("ActionTile")
-        self._tile_ocr.setMinimumHeight(52)
+        self._tile_ocr.setMinimumHeight(50)
         self._tile_ocr.clicked.connect(lambda: self._run_overlay_action(self.ocrCopyRequested))
         tiles_row.addWidget(self._tile_ocr, 1, 2)
 
         lay.addLayout(tiles_row)
 
-        # 2) Language & Engine Control Card
+        # 2) Language & Translation Quality Card
         lang_card = QFrame()
         lang_card.setObjectName("SectionCard")
         lc = QVBoxLayout(lang_card)
@@ -190,7 +210,7 @@ class MainWindow(QMainWindow):
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(8)
+        grid.setVerticalSpacing(7)
 
         self._lbl_src = QLabel()
         self._lbl_src.setObjectName("MetaLabel")
@@ -222,6 +242,27 @@ class MainWindow(QMainWindow):
         grid.addWidget(self._lbl_sec, 0, 2)
         grid.addWidget(self._sec_combo, 1, 2)
 
+        # Row 2: Translation Engine | Translation Style | Chat Replace Language
+        self._lbl_tr_engine = QLabel()
+        self._lbl_tr_engine.setObjectName("MetaLabel")
+        self._tr_engine_combo = QComboBox()
+        for val in ("auto", "ai", "microsoft", "google", "deepl"):
+            self._tr_engine_combo.addItem("", val)
+        self._select_data(self._tr_engine_combo, self._config.translation_engine)
+        self._tr_engine_combo.currentIndexChanged.connect(self._on_instant_setting_changed)
+        grid.addWidget(self._lbl_tr_engine, 2, 0)
+        grid.addWidget(self._tr_engine_combo, 3, 0)
+
+        self._lbl_tr_style = QLabel()
+        self._lbl_tr_style.setObjectName("MetaLabel")
+        self._style_combo = QComboBox()
+        for val in ("natural", "formal", "concise", "literal"):
+            self._style_combo.addItem("", val)
+        self._select_data(self._style_combo, self._config.translation_style)
+        self._style_combo.currentIndexChanged.connect(self._on_instant_setting_changed)
+        grid.addWidget(self._lbl_tr_style, 2, 1)
+        grid.addWidget(self._style_combo, 3, 1)
+
         self._lbl_rep_lang = QLabel()
         self._lbl_rep_lang.setObjectName("MetaLabel")
         self._rep_combo = QComboBox()
@@ -230,47 +271,16 @@ class MainWindow(QMainWindow):
             self._rep_combo.addItem(name, code)
         self._select_data(self._rep_combo, self._config.replace_target_lang)
         self._rep_combo.currentIndexChanged.connect(self._on_instant_setting_changed)
-        grid.addWidget(self._lbl_rep_lang, 2, 0)
-        grid.addWidget(self._rep_combo, 3, 0)
-
-        self._lbl_eng = QLabel()
-        self._lbl_eng.setObjectName("MetaLabel")
-        self._eng_combo = QComboBox()
-        self._eng_combo.addItem("", "auto")
-        self._eng_combo.addItem("", "rapidocr")
-        self._eng_combo.addItem("", "winocr")
-        self._select_data(self._eng_combo, self._config.ocr_engine)
-        self._eng_combo.currentIndexChanged.connect(self._on_instant_setting_changed)
-        grid.addWidget(self._lbl_eng, 2, 1)
-        grid.addWidget(self._eng_combo, 3, 1)
-
-        self._lbl_winocr_dash = QLabel()
-        self._lbl_winocr_dash.setObjectName("MetaLabel")
-        win_row = QHBoxLayout()
-        win_row.setSpacing(6)
-        self._winocr_combo = QComboBox()
-        self._winocr_combo.addItem("", "auto")
-        for tag in self._winocr_langs:
-            self._winocr_combo.addItem(tag, tag)
-        self._select_data(self._winocr_combo, self._config.winocr_lang)
-        self._winocr_combo.currentIndexChanged.connect(self._on_instant_setting_changed)
-        win_row.addWidget(self._winocr_combo, 1)
-
-        self._add_win_btn = QPushButton("+ Thêm")
-        self._add_win_btn.setFixedHeight(28)
-        self._add_win_btn.setMinimumWidth(68)
-        self._add_win_btn.clicked.connect(lambda: os.startfile("ms-settings:regionlanguage"))
-        win_row.addWidget(self._add_win_btn)
-        grid.addWidget(self._lbl_winocr_dash, 2, 2)
-        grid.addLayout(win_row, 3, 2)
+        grid.addWidget(self._lbl_rep_lang, 2, 2)
+        grid.addWidget(self._rep_combo, 3, 2)
 
         lc.addLayout(grid)
-        lc.addSpacing(4)
+        lc.addSpacing(2)
 
         # Quick Toggle Checkboxes (2x2)
         toggles = QGridLayout()
         toggles.setHorizontalSpacing(18)
-        toggles.setVerticalSpacing(8)
+        toggles.setVerticalSpacing(7)
 
         self._cb_live_ar = QCheckBox()
         self._cb_live_ar.setChecked(self._config.live_in_place)
@@ -334,14 +344,14 @@ class MainWindow(QMainWindow):
         qboxes.setSpacing(10)
         self._quick_in = QTextEdit()
         self._quick_in.setObjectName("QuickInput")
-        self._quick_in.setMinimumHeight(88)
+        self._quick_in.setMinimumHeight(86)
         self._quick_in.setMaximumHeight(112)
         qboxes.addWidget(self._quick_in, 1)
 
         self._quick_out = QTextEdit()
         self._quick_out.setObjectName("QuickOutput")
         self._quick_out.setReadOnly(True)
-        self._quick_out.setMinimumHeight(88)
+        self._quick_out.setMinimumHeight(86)
         self._quick_out.setMaximumHeight(112)
         qboxes.addWidget(self._quick_out, 1)
         qc.addLayout(qboxes)
@@ -350,16 +360,173 @@ class MainWindow(QMainWindow):
         self._tabs.addTab(tab, "")
 
     # ------------------------------------------------------------------
-    # TAB 2: HOTKEYS & ADVANCED SETTINGS
+    # TAB 2: SMART AI & PERSONAL GLOSSARY
     # ------------------------------------------------------------------
-    def _build_advanced_tab(self) -> None:
-        tab = QWidget()
-        lay = QVBoxLayout(tab)
-        lay.setContentsMargins(16, 16, 16, 16)
+    def _build_ai_glossary_tab(self) -> None:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea, QWidget#ScrollInner { background: transparent; }")
+        inner = QWidget()
+        inner.setObjectName("ScrollInner")
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(12)
 
+        # ---- Card 1: Smart AI Setup ----
+        ai_card = QFrame()
+        ai_card.setObjectName("SectionCard")
+        ac = QVBoxLayout(ai_card)
+        ac.setContentsMargins(16, 14, 16, 14)
+        ac.setSpacing(10)
+
+        self._lbl_ai_title = QLabel()
+        self._lbl_ai_title.setStyleSheet("font-size: 14px; font-weight: 700; color: #38BDF8;")
+        ac.addWidget(self._lbl_ai_title)
+
+        self._lbl_ai_desc = QLabel()
+        self._lbl_ai_desc.setWordWrap(True)
+        self._lbl_ai_desc.setStyleSheet("font-size: 12px; color: #94A3B8;")
+        ac.addWidget(self._lbl_ai_desc)
+
+        ai_form = QFormLayout()
+        ai_form.setSpacing(9)
+
+        self._lbl_ai_provider = QLabel()
+        self._ai_provider_combo = QComboBox()
+        for p in AI_PROVIDERS_CATALOG:
+            self._ai_provider_combo.addItem(str(p["name"]), str(p["id"]))
+        self._select_data(self._ai_provider_combo, self._config.ai_provider)
+        self._ai_provider_combo.currentIndexChanged.connect(self._on_ai_provider_changed)
+        ai_form.addRow(self._lbl_ai_provider, self._ai_provider_combo)
+
+        self._lbl_ai_key = QLabel()
+        key_row = QHBoxLayout()
+        key_row.setSpacing(6)
+        self._ai_key_edit = QLineEdit(self._config.ai_api_key)
+        self._ai_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        key_row.addWidget(self._ai_key_edit, 1)
+
+        self._toggle_key_btn = QPushButton()
+        self._toggle_key_btn.setCheckable(True)
+        self._toggle_key_btn.setFixedWidth(56)
+        self._toggle_key_btn.toggled.connect(self._on_toggle_key_visibility)
+        key_row.addWidget(self._toggle_key_btn)
+
+        self._get_key_btn = QPushButton()
+        self._get_key_btn.clicked.connect(self._open_provider_key_url)
+        key_row.addWidget(self._get_key_btn)
+        ai_form.addRow(self._lbl_ai_key, key_row)
+
+        self._lbl_ai_model = QLabel()
+        model_row = QHBoxLayout()
+        model_row.setSpacing(6)
+        self._ai_model_combo = QComboBox()
+        self._ai_model_combo.setEditable(True)
+        self._populate_models_for_provider(self._config.ai_provider, self._config.ai_model)
+        model_row.addWidget(self._ai_model_combo, 1)
+
+        self._load_models_btn = QPushButton()
+        self._load_models_btn.clicked.connect(self._fetch_live_models)
+        model_row.addWidget(self._load_models_btn)
+        ai_form.addRow(self._lbl_ai_model, model_row)
+
+        self._lbl_ai_url = QLabel()
+        self._ai_url_edit = QLineEdit(self._config.ai_base_url)
+        self._ai_url_edit.setPlaceholderText("http://localhost:11434/v1")
+        ai_form.addRow(self._lbl_ai_url, self._ai_url_edit)
+        self._sync_url_visibility()
+
+        ac.addLayout(ai_form)
+
+        self._ai_test_status = QLabel("")
+        self._ai_test_status.setWordWrap(True)
+        self._ai_test_status.setStyleSheet("font-size: 12px; color: #94A3B8;")
+        self._ai_test_status.setVisible(False)
+        ac.addWidget(self._ai_test_status)
+
+        ai_btns = QHBoxLayout()
+        ai_btns.setSpacing(8)
+        self._test_ai_btn = QPushButton()
+        self._test_ai_btn.clicked.connect(self._run_ai_test)
+        ai_btns.addWidget(self._test_ai_btn)
+        ai_btns.addStretch(1)
+        self._save_ai_btn = QPushButton()
+        self._save_ai_btn.setObjectName("PrimaryBtn")
+        self._save_ai_btn.clicked.connect(self._save_ai_settings)
+        ai_btns.addWidget(self._save_ai_btn)
+        ac.addLayout(ai_btns)
+
+        lay.addWidget(ai_card)
+
+        # ---- Card 2: Personal Glossary ----
+        gloss_card = QFrame()
+        gloss_card.setObjectName("SectionCard")
+        gc = QVBoxLayout(gloss_card)
+        gc.setContentsMargins(16, 14, 16, 14)
+        gc.setSpacing(8)
+
+        self._lbl_gloss_title = QLabel()
+        self._lbl_gloss_title.setStyleSheet("font-size: 14px; font-weight: 700; color: #F8FAFC;")
+        gc.addWidget(self._lbl_gloss_title)
+
+        self._lbl_gloss_desc = QLabel()
+        self._lbl_gloss_desc.setWordWrap(True)
+        self._lbl_gloss_desc.setStyleSheet("font-size: 12px; color: #94A3B8;")
+        gc.addWidget(self._lbl_gloss_desc)
+
+        self._cb_use_glossary = QCheckBox()
+        self._cb_use_glossary.setChecked(self._config.use_glossary)
+        self._cb_use_glossary.toggled.connect(self._on_glossary_toggled)
+        gc.addWidget(self._cb_use_glossary)
+
+        self._glossary_edit = QTextEdit()
+        self._glossary_edit.setObjectName("QuickInput")
+        self._glossary_edit.setMinimumHeight(96)
+        self._glossary_edit.setMaximumHeight(112)
+        self._glossary_edit.setPlainText(entries_to_text(self._translator.get_glossary()))
+        gc.addWidget(self._glossary_edit)
+
+        g_btns = QHBoxLayout()
+        self._reset_gloss_btn = QPushButton()
+        self._reset_gloss_btn.clicked.connect(self._reset_glossary)
+        g_btns.addWidget(self._reset_gloss_btn)
+        g_btns.addStretch(1)
+        self._save_gloss_btn = QPushButton()
+        self._save_gloss_btn.setObjectName("PrimaryBtn")
+        self._save_gloss_btn.clicked.connect(self._save_glossary)
+        g_btns.addWidget(self._save_gloss_btn)
+        gc.addLayout(g_btns)
+
+        lay.addWidget(gloss_card)
+        lay.addStretch(1)
+
+        scroll.setWidget(inner)
+        self._tabs.addTab(scroll, "")
+
+    # ------------------------------------------------------------------
+    # TAB 3: HOTKEYS, SCREEN READING & ADVANCED SETTINGS
+    # ------------------------------------------------------------------
+    def _build_advanced_tab(self) -> None:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea, QWidget#ScrollInner { background: transparent; }")
+        inner = QWidget()
+        inner.setObjectName("ScrollInner")
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(12)
+
+        # Card 1: Hotkeys
+        hk_card = QFrame()
+        hk_card.setObjectName("SectionCard")
+        hk_lay = QVBoxLayout(hk_card)
+        hk_lay.setContentsMargins(14, 12, 14, 12)
+        hk_lay.setSpacing(8)
+
         form = QFormLayout()
-        form.setSpacing(10)
+        form.setSpacing(9)
 
         self._lbl_hk_snip = QLabel()
         self._hk_snip = QLineEdit(self._config.hotkey_snip)
@@ -389,26 +556,67 @@ class MainWindow(QMainWindow):
         self._interval_spin.setValue(self._config.live_interval_ms)
         form.addRow(self._lbl_interval, self._interval_spin)
 
-        lay.addLayout(form)
+        hk_lay.addLayout(form)
+        lay.addWidget(hk_card)
+
+        # Card 2: Screen Text Reading & Options
+        read_card = QFrame()
+        read_card.setObjectName("SectionCard")
+        rc = QVBoxLayout(read_card)
+        rc.setContentsMargins(14, 12, 14, 12)
+        rc.setSpacing(9)
+
+        self._lbl_adv_reading = QLabel()
+        self._lbl_adv_reading.setStyleSheet("font-size: 13px; font-weight: 700; color: #F8FAFC;")
+        rc.addWidget(self._lbl_adv_reading)
+
+        rform = QFormLayout()
+        rform.setSpacing(9)
+
+        self._lbl_eng = QLabel()
+        self._eng_combo = QComboBox()
+        self._eng_combo.addItem("", "auto")
+        self._eng_combo.addItem("", "rapidocr")
+        self._eng_combo.addItem("", "winocr")
+        self._select_data(self._eng_combo, self._config.ocr_engine)
+        rform.addRow(self._lbl_eng, self._eng_combo)
+
+        self._lbl_winocr_dash = QLabel()
+        win_row = QHBoxLayout()
+        win_row.setSpacing(6)
+        self._winocr_combo = QComboBox()
+        self._winocr_combo.addItem("", "auto")
+        for tag in self._winocr_langs:
+            self._winocr_combo.addItem(tag, tag)
+        self._select_data(self._winocr_combo, self._config.winocr_lang)
+        win_row.addWidget(self._winocr_combo, 1)
+
+        self._add_win_btn = QPushButton("+ Thêm")
+        self._add_win_btn.setFixedHeight(28)
+        self._add_win_btn.setMinimumWidth(68)
+        self._add_win_btn.clicked.connect(lambda: os.startfile("ms-settings:regionlanguage"))
+        win_row.addWidget(self._add_win_btn)
+        rform.addRow(self._lbl_winocr_dash, win_row)
+        rc.addLayout(rform)
 
         self._cb_freeze = QCheckBox()
         self._cb_freeze.setChecked(self._config.freeze_on_snip)
-        lay.addWidget(self._cb_freeze)
+        rc.addWidget(self._cb_freeze)
 
         self._cb_expand_orig = QCheckBox()
         self._cb_expand_orig.setChecked(self._config.show_original_expanded)
-        lay.addWidget(self._cb_expand_orig)
+        rc.addWidget(self._cb_expand_orig)
 
         self._cb_start_min = QCheckBox()
         self._cb_start_min.setChecked(self._config.start_minimized)
-        lay.addWidget(self._cb_start_min)
+        rc.addWidget(self._cb_start_min)
 
         self._adv_note = QLabel()
         self._adv_note.setWordWrap(True)
-        self._adv_note.setStyleSheet("color: #94A3B8; font-size: 11.5px; padding-top: 4px;")
-        lay.addWidget(self._adv_note)
+        self._adv_note.setStyleSheet("color: #94A3B8; font-size: 11.5px; padding-top: 2px;")
+        rc.addWidget(self._adv_note)
 
-        lay.addStretch(1)
+        lay.addWidget(read_card)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
@@ -417,11 +625,13 @@ class MainWindow(QMainWindow):
         self._apply_adv_btn.clicked.connect(self._save_advanced)
         btn_row.addWidget(self._apply_adv_btn)
         lay.addLayout(btn_row)
+        lay.addStretch(1)
 
-        self._tabs.addTab(tab, "")
+        scroll.setWidget(inner)
+        self._tabs.addTab(scroll, "")
 
     # ------------------------------------------------------------------
-    # TAB 3: EMBEDDED SEARCHABLE HISTORY
+    # TAB 4: EMBEDDED SEARCHABLE HISTORY
     # ------------------------------------------------------------------
     def _build_history_tab(self) -> None:
         tab = QWidget()
@@ -442,9 +652,9 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
-
+        scroll.setStyleSheet("QScrollArea, QWidget#ScrollInner { background: transparent; }")
         self._hist_container = QWidget()
+        self._hist_container.setObjectName("ScrollInner")
         self._hist_layout = QVBoxLayout(self._hist_container)
         self._hist_layout.setContentsMargins(0, 0, 4, 0)
         self._hist_layout.setSpacing(8)
@@ -456,14 +666,35 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # SYNC & LANGUAGE UPDATES
     # ------------------------------------------------------------------
+    def _update_engine_pill(self, lang: str) -> None:
+        eng_name, is_pro = self._translator.active_engine_summary()
+        if is_pro:
+            self._engine_pill_btn.setText(t(lang, "dash_engine_pill_ai", engine=eng_name))
+            self._engine_pill_btn.setStyleSheet(
+                "QPushButton { background-color: rgba(16, 185, 129, 40); color: #6EE7B7; "
+                "border: 1px solid rgba(16, 185, 129, 120); border-radius: 10px; "
+                "padding: 3px 10px; font-size: 11.5px; font-weight: 600; }"
+                "QPushButton:hover { background-color: rgba(16, 185, 129, 75); }"
+            )
+        else:
+            self._engine_pill_btn.setText(t(lang, "dash_engine_pill_free", engine=eng_name))
+            self._engine_pill_btn.setStyleSheet(
+                "QPushButton { background-color: rgba(56, 189, 248, 28); color: #7DD3FC; "
+                "border: 1px solid rgba(56, 189, 248, 95); border-radius: 10px; "
+                "padding: 3px 10px; font-size: 11.5px; font-weight: 600; }"
+                "QPushButton:hover { background-color: rgba(56, 189, 248, 60); }"
+            )
+
     def apply_language(self, lang: str) -> None:
         self._select_data(self._hdr_lang_combo, lang)
         self._select_data(self._tgt_combo, lang)
+        self._update_engine_pill(lang)
 
         self._status_lbl.setText(t(lang, "dash_status_on"))
         self._tabs.setTabText(0, t(lang, "tab_dashboard"))
-        self._tabs.setTabText(1, t(lang, "tab_advanced"))
-        self._tabs.setTabText(2, t(lang, "tab_history"))
+        self._tabs.setTabText(1, t(lang, "tab_ai"))
+        self._tabs.setTabText(2, t(lang, "tab_advanced"))
+        self._tabs.setTabText(3, t(lang, "tab_history"))
 
         self._lbl_quick_actions.setText(t(lang, "dash_quick_actions"))
         self._tile_snip.setText(
@@ -493,18 +724,23 @@ class MainWindow(QMainWindow):
         self._lbl_src.setText(t(lang, "lbl_source_lang"))
         self._lbl_tgt.setText(t(lang, "lbl_target_lang"))
         self._lbl_sec.setText(t(lang, "lbl_secondary_lang"))
+        self._lbl_tr_engine.setText(t(lang, "lbl_tr_engine"))
+        self._lbl_tr_style.setText(t(lang, "lbl_tr_style"))
         self._lbl_rep_lang.setText(t(lang, "lbl_replace_lang", hk=self._config.hotkey_replace))
-        self._lbl_eng.setText(t(lang, "lbl_ocr_engine"))
-        self._lbl_winocr_dash.setText(t(lang, "lbl_winocr_lang"))
 
         self._src_combo.setItemText(0, t(lang, "src_auto"))
+        self._tr_engine_combo.setItemText(0, t(lang, "tr_eng_auto"))
+        self._tr_engine_combo.setItemText(1, t(lang, "tr_eng_ai"))
+        self._tr_engine_combo.setItemText(2, t(lang, "tr_eng_ms"))
+        self._tr_engine_combo.setItemText(3, t(lang, "tr_eng_google"))
+        self._tr_engine_combo.setItemText(4, t(lang, "tr_eng_deepl"))
+
+        self._style_combo.setItemText(0, t(lang, "style_natural"))
+        self._style_combo.setItemText(1, t(lang, "style_formal"))
+        self._style_combo.setItemText(2, t(lang, "style_concise"))
+        self._style_combo.setItemText(3, t(lang, "style_literal"))
+
         self._rep_combo.setItemText(0, t(lang, "replace_lang_auto", pair=pair))
-        self._eng_combo.setItemText(0, t(lang, "eng_auto"))
-        self._eng_combo.setItemText(1, t(lang, "eng_rapid"))
-        self._eng_combo.setItemText(2, t(lang, "eng_win"))
-        self._winocr_combo.setItemText(0, t(lang, "winocr_auto"))
-        self._add_win_btn.setText(t(lang, "btn_add_win_lang"))
-        self._add_win_btn.setToolTip(t(lang, "btn_add_win_lang_tip"))
 
         self._cb_live_ar.setText(t(lang, "cb_live_ar_short"))
         self._cb_flip.setText(t(lang, "cb_flip_short", pair=pair))
@@ -517,23 +753,58 @@ class MainWindow(QMainWindow):
         self._quick_copy_btn.setText(t(lang, "btn_copy"))
         self._quick_speak_btn.setToolTip(t(lang, "speak_trans_tip"))
 
+        # Tab 2: Smart AI & Glossary
+        self._lbl_ai_title.setText(t(lang, "ai_card_title"))
+        self._lbl_ai_desc.setText(t(lang, "ai_card_desc"))
+        self._lbl_ai_provider.setText(t(lang, "lbl_ai_provider"))
+        for idx, p in enumerate(AI_PROVIDERS_CATALOG):
+            self._ai_provider_combo.setItemText(idx, ai_provider_label(str(p["id"]), lang))
+        self._lbl_ai_key.setText(t(lang, "lbl_ai_key"))
+        self._ai_key_edit.setPlaceholderText(t(lang, "ai_key_ph"))
+        self._toggle_key_btn.setText(
+            t(lang, "btn_hide_key") if self._toggle_key_btn.isChecked() else t(lang, "btn_show_key")
+        )
+        self._get_key_btn.setText(t(lang, "btn_get_key"))
+        self._lbl_ai_model.setText(t(lang, "lbl_ai_model"))
+        self._load_models_btn.setText(t(lang, "btn_load_models"))
+        self._lbl_ai_url.setText(t(lang, "lbl_ai_url"))
+        self._test_ai_btn.setText(t(lang, "btn_test_ai"))
+        self._save_ai_btn.setText(t(lang, "btn_save_ai"))
+
+        self._lbl_gloss_title.setText(t(lang, "gloss_card_title"))
+        self._lbl_gloss_desc.setText(t(lang, "gloss_card_desc"))
+        self._cb_use_glossary.setText(t(lang, "cb_use_glossary"))
+        self._reset_gloss_btn.setText(t(lang, "btn_reset_gloss"))
+        self._save_gloss_btn.setText(t(lang, "btn_save_gloss"))
+
+        # Tab 3: Hotkeys & Reading Mode
         self._lbl_hk_snip.setText(t(lang, "lbl_hk_snip"))
         self._lbl_hk_replace.setText(t(lang, "lbl_hk_replace"))
         self._lbl_hk_live.setText(t(lang, "lbl_hk_live"))
         self._lbl_hk_inplace.setText(t(lang, "lbl_hk_inplace"))
         self._lbl_hk_ocr.setText(t(lang, "lbl_hk_ocr"))
         self._lbl_interval.setText(t(lang, "lbl_live_interval"))
+        self._lbl_adv_reading.setText(t(lang, "adv_reading_section"))
+        self._lbl_eng.setText(t(lang, "lbl_ocr_engine"))
+        self._lbl_winocr_dash.setText(t(lang, "lbl_winocr_lang"))
+        self._eng_combo.setItemText(0, t(lang, "eng_auto"))
+        self._eng_combo.setItemText(1, t(lang, "eng_rapid"))
+        self._eng_combo.setItemText(2, t(lang, "eng_win"))
+        self._winocr_combo.setItemText(0, t(lang, "winocr_auto"))
+        self._add_win_btn.setText(t(lang, "btn_add_win_lang"))
+        self._add_win_btn.setToolTip(t(lang, "btn_add_win_lang_tip"))
         self._cb_freeze.setText(t(lang, "cb_freeze"))
         self._cb_expand_orig.setText(t(lang, "cb_expand_orig"))
         self._cb_start_min.setText(t(lang, "cb_start_minimized"))
         self._adv_note.setText(t(lang, "settings_note"))
         self._apply_adv_btn.setText(t(lang, "btn_apply_hotkeys"))
 
+        # Tab 4: History
         self._hist_search.setPlaceholderText(t(lang, "history_search"))
         self._hist_clear_btn.setText(t(lang, "btn_clear_all"))
         self._footer_hint.setText(t(lang, "dash_minimize_hint"))
 
-        if self._tabs.currentIndex() == 2:
+        if self._tabs.currentIndex() == 3:
             self.refresh_history()
 
     def sync_hotkeys_display(self) -> None:
@@ -566,20 +837,177 @@ class MainWindow(QMainWindow):
     def _on_instant_setting_changed(self, *_args) -> None:
         self._config.source_lang = str(self._src_combo.currentData())
         self._config.secondary_lang = str(self._sec_combo.currentData())
+        self._config.translation_engine = str(self._tr_engine_combo.currentData())
+        self._config.translation_style = str(self._style_combo.currentData())
         self._config.replace_target_lang = str(self._rep_combo.currentData())
-        self._config.ocr_engine = str(self._eng_combo.currentData())
-        self._config.winocr_lang = str(self._winocr_combo.currentData())
         self._config.live_in_place = self._cb_live_ar.isChecked()
         self._config.smart_auto_flip = self._cb_flip.isChecked()
         self._config.auto_copy_translation = self._cb_autocopy.isChecked()
         self._config.save()
-        # Refresh dynamic {pair} labels immediately when secondary language changes!
+        self._translator.clear_cache()
+
         pair = f"{language_short_name(self._config.target_lang)} ⇄ {language_short_name(self._config.secondary_lang)}"
         self._cb_flip.setText(t(self._config.target_lang, "cb_flip_short", pair=pair))
         self._rep_combo.setItemText(0, t(self._config.target_lang, "replace_lang_auto", pair=pair))
+        self._update_engine_pill(self._config.target_lang)
 
     def _on_autostart_toggled(self, checked: bool) -> None:
         set_autostart(checked)
+
+    # ------------------------------------------------------------------
+    # AI & GLOSSARY ACTIONS
+    # ------------------------------------------------------------------
+    def _populate_models_for_provider(self, provider_id: str, selected_model: str = "") -> None:
+        info = get_ai_provider(provider_id)
+        models = list(info.get("models", []))
+        self._ai_model_combo.blockSignals(True)
+        self._ai_model_combo.clear()
+        for m in models:
+            self._ai_model_combo.addItem(str(m))
+        target = selected_model or str(info.get("default_model", ""))
+        idx = self._ai_model_combo.findText(target)
+        if idx >= 0:
+            self._ai_model_combo.setCurrentIndex(idx)
+        else:
+            self._ai_model_combo.setEditText(target)
+        self._ai_model_combo.blockSignals(False)
+
+    def _sync_url_visibility(self) -> None:
+        pid = str(self._ai_provider_combo.currentData() or "gemini")
+        info = get_ai_provider(pid)
+        show_url = bool(info.get("show_base_url", False))
+        self._lbl_ai_url.setVisible(show_url)
+        self._ai_url_edit.setVisible(show_url)
+        if show_url and not self._ai_url_edit.text().strip():
+            self._ai_url_edit.setText(str(info.get("base_url", "")))
+
+    def _on_ai_provider_changed(self, _idx: int) -> None:
+        pid = str(self._ai_provider_combo.currentData() or "gemini")
+        self._populate_models_for_provider(pid)
+        self._sync_url_visibility()
+
+    def _on_toggle_key_visibility(self, checked: bool) -> None:
+        self._ai_key_edit.setEchoMode(
+            QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
+        )
+        lang = self._config.target_lang
+        self._toggle_key_btn.setText(t(lang, "btn_hide_key" if checked else "btn_show_key"))
+
+    def _open_provider_key_url(self) -> None:
+        pid = str(self._ai_provider_combo.currentData() or "gemini")
+        url = str(get_ai_provider(pid).get("key_url", "")).strip()
+        if url:
+            webbrowser.open(url)
+
+    def _draft_ai_config(self) -> AppConfig:
+        pid = str(self._ai_provider_combo.currentData() or "gemini")
+        return replace(
+            self._config,
+            ai_provider=pid,
+            ai_api_key=self._ai_key_edit.text().strip(),
+            ai_model=self._ai_model_combo.currentText().strip()
+            or str(get_ai_provider(pid).get("default_model", "")),
+            ai_base_url=self._ai_url_edit.text().strip(),
+        )
+
+    def _fetch_live_models(self) -> None:
+        draft = self._draft_ai_config()
+        self._load_models_btn.setEnabled(False)
+
+        def worker() -> None:
+            try:
+                models = self._translator.list_ai_models(draft)
+                self._modelsLoaded.emit(models, "")
+            except Exception as exc:
+                self._modelsLoaded.emit([], str(exc))
+
+        threading.Thread(target=worker, daemon=True, name="ai-list-models").start()
+
+    def _on_models_loaded(self, models: object, err: str) -> None:
+        self._load_models_btn.setEnabled(True)
+        if err:
+            self._ai_test_status.setStyleSheet("font-size: 12px; color: #F87171;")
+            self._ai_test_status.setText(t(self._config.target_lang, "ai_test_fail", err=err))
+            self._ai_test_status.setVisible(True)
+            return
+        if isinstance(models, list) and models:
+            cur = self._ai_model_combo.currentText().strip()
+            self._ai_model_combo.blockSignals(True)
+            self._ai_model_combo.clear()
+            for m in models:
+                self._ai_model_combo.addItem(str(m))
+            idx = self._ai_model_combo.findText(cur)
+            if idx >= 0:
+                self._ai_model_combo.setCurrentIndex(idx)
+            else:
+                self._ai_model_combo.setCurrentIndex(0)
+            self._ai_model_combo.blockSignals(False)
+
+    def _run_ai_test(self) -> None:
+        draft = self._draft_ai_config()
+        lang = self._config.target_lang
+        self._ai_test_status.setStyleSheet("font-size: 12px; color: #7DD3FC;")
+        self._ai_test_status.setText(t(lang, "ai_testing"))
+        self._ai_test_status.setVisible(True)
+        self._test_ai_btn.setEnabled(False)
+
+        def worker() -> None:
+            ok, msg, ms = self._translator.test_ai_connection(draft, target_lang=lang)
+            self._aiTestDone.emit(ok, msg, ms)
+
+        threading.Thread(target=worker, daemon=True, name="ai-test").start()
+
+    def _on_ai_test_done(self, ok: bool, msg: str, ms: int) -> None:
+        self._test_ai_btn.setEnabled(True)
+        lang = self._config.target_lang
+        if ok:
+            self._ai_test_status.setStyleSheet("font-size: 12px; color: #4ADE80; font-weight: 600;")
+            self._ai_test_status.setText(t(lang, "ai_test_ok", ms=ms, sample=msg))
+        else:
+            self._ai_test_status.setStyleSheet("font-size: 12px; color: #F87171;")
+            self._ai_test_status.setText(t(lang, "ai_test_fail", err=msg))
+        self._ai_test_status.setVisible(True)
+
+    def _save_ai_settings(self) -> None:
+        draft = self._draft_ai_config()
+        self._config.ai_provider = draft.ai_provider
+        self._config.ai_api_key = draft.ai_api_key
+        self._config.ai_model = draft.ai_model
+        self._config.ai_base_url = draft.ai_base_url
+        if self._config.has_ai_ready() and self._config.translation_engine in ("microsoft", "google"):
+            self._config.translation_engine = "auto"
+            self._select_data(self._tr_engine_combo, "auto")
+        self._config.save()
+        self._translator.clear_cache()
+        self._update_engine_pill(self._config.target_lang)
+
+        lang = self._config.target_lang
+        self._save_ai_btn.setText(t(lang, "saved_ok"))
+        QTimer.singleShot(
+            1300, lambda: self._save_ai_btn.setText(t(self._config.target_lang, "btn_save_ai"))
+        )
+
+    def _on_glossary_toggled(self, checked: bool) -> None:
+        self._config.use_glossary = checked
+        self._config.save()
+        self._translator.clear_cache()
+
+    def _save_glossary(self) -> None:
+        entries = parse_glossary_text(self._glossary_edit.toPlainText())
+        save_glossary(entries)
+        self._translator.reload_glossary()
+        self._glossary_edit.setPlainText(entries_to_text(entries))
+
+        lang = self._config.target_lang
+        self._save_gloss_btn.setText(t(lang, "saved_ok"))
+        QTimer.singleShot(
+            1300, lambda: self._save_gloss_btn.setText(t(self._config.target_lang, "btn_save_gloss"))
+        )
+
+    def _reset_glossary(self) -> None:
+        entries = reset_glossary()
+        self._translator.reload_glossary()
+        self._glossary_edit.setPlainText(entries_to_text(entries))
 
     def _save_advanced(self) -> None:
         self._config.hotkey_snip = self._hk_snip.text().strip() or "Alt+X"
@@ -587,6 +1015,8 @@ class MainWindow(QMainWindow):
         self._config.hotkey_live = self._hk_live.text().strip() or "Alt+W"
         self._config.hotkey_inplace = self._hk_inplace.text().strip() or "Alt+Z"
         self._config.hotkey_ocr_copy = self._hk_ocr.text().strip() or "Alt+C"
+        self._config.ocr_engine = str(self._eng_combo.currentData())
+        self._config.winocr_lang = str(self._winocr_combo.currentData())
         self._config.live_interval_ms = int(self._interval_spin.value())
         self._config.freeze_on_snip = self._cb_freeze.isChecked()
         self._config.show_original_expanded = self._cb_expand_orig.isChecked()
@@ -601,6 +1031,9 @@ class MainWindow(QMainWindow):
             lambda: self._apply_adv_btn.setText(t(self._config.target_lang, "btn_apply_hotkeys")),
         )
 
+    # ------------------------------------------------------------------
+    # QUICK TEXT BOX & HISTORY
+    # ------------------------------------------------------------------
     def _run_quick_translate(self) -> None:
         raw = self._quick_in.toPlainText().strip()
         if not raw:
@@ -612,19 +1045,22 @@ class MainWindow(QMainWindow):
         sec = self._config.secondary_lang
 
         def worker() -> None:
+            t0 = time.perf_counter()
             try:
-                norm = normalize_for_translation(raw)
                 res = self._translator.translate(
-                    norm,
+                    raw,
                     target_lang=tgt,
                     source_lang=src,
                     smart_auto_flip=flip,
                     secondary_lang=sec,
                 )
+                ms = int((time.perf_counter() - t0) * 1000)
                 arrow = "⇄" if res.auto_flipped else "→"
-                badge = f"{res.detected_source.upper()} {arrow} {res.target_lang.upper()}"
+                badge = f"{res.detected_source.upper()} {arrow} {res.target_lang.upper()} · {res.provider} · {ms}ms"
                 self._last_quick_lang = res.target_lang
-                self._history.add(res.detected_source, res.target_lang, raw, res.translated_text, "Quick Box")
+                self._history.add(
+                    res.detected_source, res.target_lang, raw, res.translated_text, res.provider
+                )
                 self._quickResultReady.emit(res.translated_text, badge, "")
             except Exception as exc:
                 self._quickResultReady.emit("", "", str(exc))
@@ -651,7 +1087,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(1200, lambda: self._quick_copy_btn.setText(t(self._config.target_lang, "btn_copy")))
 
     def _on_tab_changed(self, idx: int) -> None:
-        if idx == 2:
+        if idx == 3:
             self.refresh_history()
 
     def _clear_history(self) -> None:
@@ -732,7 +1168,7 @@ class MainWindow(QMainWindow):
     def show_and_focus(self, tab_index: int | None = None) -> None:
         if tab_index is not None:
             self._tabs.setCurrentIndex(tab_index)
-        if tab_index == 2 or self._tabs.currentIndex() == 2:
+        if tab_index == 3 or self._tabs.currentIndex() == 3:
             self.refresh_history()
         self.showNormal()
         self.raise_()

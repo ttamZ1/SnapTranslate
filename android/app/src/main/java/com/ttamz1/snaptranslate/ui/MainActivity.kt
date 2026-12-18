@@ -23,6 +23,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.ttamz1.snaptranslate.R
+import com.ttamz1.snaptranslate.core.TranslationClient
+import com.ttamz1.snaptranslate.core.TranslationEngineConfig
 import com.ttamz1.snaptranslate.databinding.ActivityMainBinding
 import com.ttamz1.snaptranslate.model.AppPrefs
 import com.ttamz1.snaptranslate.model.UiStrings
@@ -32,6 +34,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: AppPrefs
+    private val testClient = TranslationClient()
+    private var updatingSpinners = false
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -82,41 +86,130 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupControls() {
-        // Target language spinner
         val targetNames = AppPrefs.TARGET_LANGUAGES.map { it.second }
+
+        // Target language spinner
         binding.spinnerTargetLang.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            targetNames
+            this, android.R.layout.simple_spinner_dropdown_item, targetNames
         )
-        val curTargetIdx = AppPrefs.TARGET_LANGUAGES.indexOfFirst { it.first == prefs.targetLang }
-            .coerceAtLeast(0)
-        binding.spinnerTargetLang.setSelection(curTargetIdx)
+        binding.spinnerTargetLang.setSelection(
+            AppPrefs.TARGET_LANGUAGES.indexOfFirst { it.first == prefs.targetLang }.coerceAtLeast(0)
+        )
         binding.spinnerTargetLang.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                prefs.targetLang = AppPrefs.TARGET_LANGUAGES[pos].first
-                refreshUi()
+                val chosen = AppPrefs.TARGET_LANGUAGES[pos].first
+                if (chosen != prefs.targetLang) {
+                    prefs.targetLang = chosen
+                    refreshUi()
+                }
             }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
 
+        // Secondary reverse language spinner
+        binding.spinnerSecondaryLang.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, targetNames
+        )
+        binding.spinnerSecondaryLang.setSelection(
+            AppPrefs.TARGET_LANGUAGES.indexOfFirst { it.first == prefs.secondaryLang }.coerceAtLeast(0)
+        )
+        binding.spinnerSecondaryLang.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                prefs.secondaryLang = AppPrefs.TARGET_LANGUAGES[pos].first
+                updateDynamicPairLabel()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        // Engine spinner listener
+        binding.spinnerEngine.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (!updatingSpinners && pos in AppPrefs.ENGINE_IDS.indices) {
+                    prefs.translationEngine = AppPrefs.ENGINE_IDS[pos]
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        // Style spinner listener
+        binding.spinnerStyle.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (!updatingSpinners && pos in AppPrefs.STYLE_IDS.indices) {
+                    prefs.translationStyle = AppPrefs.STYLE_IDS[pos]
+                }
+            }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
         // OCR script spinner
-        val scriptNames = AppPrefs.OCR_SCRIPTS.map { it.second }
         binding.spinnerOcrScript.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            scriptNames
+            this, android.R.layout.simple_spinner_dropdown_item, AppPrefs.OCR_SCRIPTS.map { it.second }
         )
-        val curScriptIdx = AppPrefs.OCR_SCRIPTS.indexOfFirst { it.first == prefs.ocrScript }
-            .coerceAtLeast(0)
-        binding.spinnerOcrScript.setSelection(curScriptIdx)
+        binding.spinnerOcrScript.setSelection(
+            AppPrefs.OCR_SCRIPTS.indexOfFirst { it.first == prefs.ocrScript }.coerceAtLeast(0)
+        )
         binding.spinnerOcrScript.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 prefs.ocrScript = AppPrefs.OCR_SCRIPTS[pos].first
             }
-
             override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        // AI Provider spinner
+        binding.spinnerAiProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (updatingSpinners || pos !in AppPrefs.AI_PROVIDERS.indices) return
+                val spec = AppPrefs.AI_PROVIDERS[pos]
+                if (spec.id != prefs.aiProvider) {
+                    prefs.aiProvider = spec.id
+                    binding.etAiModel.setText(spec.defaultModel)
+                    if (spec.showBaseUrl && binding.etAiUrl.text.isNullOrBlank()) {
+                        binding.etAiUrl.setText(spec.baseUrl)
+                    }
+                }
+                syncAiUrlVisibility(spec.showBaseUrl)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        binding.etAiKey.setText(prefs.aiApiKey)
+        binding.etAiModel.setText(prefs.aiModel)
+        binding.etAiUrl.setText(prefs.aiBaseUrl)
+        binding.etGlossary.setText(prefs.glossaryText)
+
+        binding.btnGetKey.setOnClickListener {
+            val pos = binding.spinnerAiProvider.selectedItemPosition.coerceIn(0, AppPrefs.AI_PROVIDERS.lastIndex)
+            val url = AppPrefs.AI_PROVIDERS[pos].keyUrl
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
+
+        binding.btnSaveAi.setOnClickListener {
+            saveAiDraftToPrefs()
+            Toast.makeText(this, UiStrings.of(prefs.targetLang).aiSavedToast, Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnTestAi.setOnClickListener {
+            val draft = buildDraftEngineConfig()
+            val ui = UiStrings.of(prefs.targetLang)
+            binding.tvAiTestStatus.visibility = View.VISIBLE
+            binding.tvAiTestStatus.setTextColor(Color.parseColor("#7DD3FC"))
+            binding.tvAiTestStatus.text = ui.aiTesting
+            binding.btnTestAi.isEnabled = false
+
+            Thread {
+                val (ok, msg, ms) = testClient.testAiConnection(draft, prefs.targetLang)
+                runOnUiThread {
+                    binding.btnTestAi.isEnabled = true
+                    binding.tvAiTestStatus.visibility = View.VISIBLE
+                    if (ok) {
+                        binding.tvAiTestStatus.setTextColor(Color.parseColor("#4ADE80"))
+                        binding.tvAiTestStatus.text = "✓ ${ms}ms · $msg"
+                    } else {
+                        binding.tvAiTestStatus.setTextColor(Color.parseColor("#F87171"))
+                        binding.tvAiTestStatus.text = "✕ $msg"
+                    }
+                }
+            }.start()
         }
 
         binding.switchInPlace.isChecked = prefs.inPlaceByDefault
@@ -172,18 +265,106 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildDraftEngineConfig(): TranslationEngineConfig {
+        val pos = binding.spinnerAiProvider.selectedItemPosition.coerceIn(0, AppPrefs.AI_PROVIDERS.lastIndex)
+        val spec = AppPrefs.AI_PROVIDERS[pos]
+        return TranslationEngineConfig(
+            engine = "ai",
+            style = prefs.translationStyle,
+            aiProviderId = spec.id,
+            aiProtocol = spec.protocol,
+            aiBaseUrl = if (spec.showBaseUrl && !binding.etAiUrl.text.isNullOrBlank()) {
+                binding.etAiUrl.text.toString().trim()
+            } else {
+                spec.baseUrl
+            },
+            aiApiKey = binding.etAiKey.text.toString().trim(),
+            aiModel = binding.etAiModel.text.toString().trim().ifBlank { spec.defaultModel },
+            aiBadge = spec.shortBadge,
+            requiresKey = spec.requiresKey,
+            glossaryText = binding.etGlossary.text.toString()
+        )
+    }
+
+    private fun saveAiDraftToPrefs() {
+        val pos = binding.spinnerAiProvider.selectedItemPosition.coerceIn(0, AppPrefs.AI_PROVIDERS.lastIndex)
+        val spec = AppPrefs.AI_PROVIDERS[pos]
+        prefs.aiProvider = spec.id
+        prefs.aiApiKey = binding.etAiKey.text.toString().trim()
+        prefs.aiModel = binding.etAiModel.text.toString().trim().ifBlank { spec.defaultModel }
+        prefs.aiBaseUrl = binding.etAiUrl.text.toString().trim()
+        prefs.glossaryText = binding.etGlossary.text.toString()
+        if (prefs.toEngineConfig().hasAiReady() && prefs.translationEngine in listOf("microsoft", "google")) {
+            prefs.translationEngine = "auto"
+            refreshUi()
+        }
+    }
+
+    private fun syncAiUrlVisibility(show: Boolean) {
+        val v = if (show) View.VISIBLE else View.GONE
+        binding.tvLblAiUrl.visibility = v
+        binding.etAiUrl.visibility = v
+    }
+
+    private fun updateDynamicPairLabel() {
+        val ui = UiStrings.of(prefs.targetLang)
+        val pair = "${AppPrefs.displayName(prefs.targetLang)} ⇄ ${AppPrefs.displayName(prefs.secondaryLang)}"
+        binding.switchAutoFlip.text = ui.swAutoFlip.replace("{pair}", pair)
+    }
+
     private fun refreshUi() {
         val ui = UiStrings.of(prefs.targetLang)
+        val isVi = prefs.targetLang.substringBefore("-").equals("vi", ignoreCase = true)
         val hasOverlay = Settings.canDrawOverlays(this)
         val running = FloatingTranslateService.isRunning
 
         binding.tvSubtitle.text = ui.subtitle
         binding.tvSettingsHeading.text = ui.settingsHeading
         binding.tvLblTargetLang.text = ui.lblTargetLang
+        binding.tvLblSecondaryLang.text = ui.lblSecondaryLang
+        binding.tvLblEngine.text = ui.lblEngine
+        binding.tvLblStyle.text = ui.lblStyle
         binding.tvLblOcrScript.text = ui.lblOcrScript
-        val pair = "${AppPrefs.displayName(prefs.targetLang)} ⇄ ${AppPrefs.displayName(prefs.secondaryLang)}"
         binding.switchInPlace.text = ui.swInPlace
-        binding.switchAutoFlip.text = ui.swAutoFlip.replace("{pair}", pair)
+        updateDynamicPairLabel()
+
+        // Update localized adapters without triggering unintended writes
+        updatingSpinners = true
+        binding.spinnerEngine.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, ui.engineLabels
+        )
+        binding.spinnerEngine.setSelection(
+            AppPrefs.ENGINE_IDS.indexOf(prefs.translationEngine).coerceAtLeast(0)
+        )
+
+        binding.spinnerStyle.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, ui.styleLabels
+        )
+        binding.spinnerStyle.setSelection(
+            AppPrefs.STYLE_IDS.indexOf(prefs.translationStyle).coerceAtLeast(0)
+        )
+
+        val providerNames = AppPrefs.AI_PROVIDERS.map { if (isVi) it.nameVi else it.nameEn }
+        binding.spinnerAiProvider.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, providerNames
+        )
+        val provIdx = AppPrefs.AI_PROVIDERS.indexOfFirst { it.id == prefs.aiProvider }.coerceAtLeast(0)
+        binding.spinnerAiProvider.setSelection(provIdx)
+        syncAiUrlVisibility(AppPrefs.AI_PROVIDERS[provIdx].showBaseUrl)
+        updatingSpinners = false
+
+        binding.tvAiHeading.text = ui.aiHeading
+        binding.tvAiDesc.text = ui.aiDesc
+        binding.tvLblAiProvider.text = ui.lblAiProvider
+        binding.tvLblAiKey.text = ui.lblAiKey
+        binding.etAiKey.hint = ui.aiKeyHint
+        binding.btnGetKey.text = ui.btnGetKey
+        binding.tvLblAiModel.text = ui.lblAiModel
+        binding.tvLblAiUrl.text = ui.lblAiUrl
+        binding.tvLblGlossary.text = ui.lblGlossary
+        binding.btnTestAi.text = ui.btnTestAi
+        binding.btnSaveAi.text = ui.btnSaveAi
+
         binding.tvHistoryHeading.text = ui.historyHeading
         binding.btnClearHistory.text = ui.btnClear
         binding.btnGrantOverlay.text = ui.btnGrantOverlay

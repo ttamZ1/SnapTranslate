@@ -767,7 +767,7 @@ class LiveTranslateFrame(QWidget):
                     sx = vp_logical_w / max(1, img.width)
                     sy = vp_logical_h / max(1, img.height)
 
-                    chat_msgs, detected_src, _provider = self._translator.translate_chat_messages(
+                    chat_msgs, detected_src, provider = self._translator.translate_chat_messages(
                         ocr_res.chat_messages,
                         target_lang=target_lang,
                         source_lang=source_lang,
@@ -808,7 +808,7 @@ class LiveTranslateFrame(QWidget):
 
                     ms = int((time.perf_counter() - t0) * 1000)
                     plain_out = format_chat_plain(chat_msgs, translated=True)
-                    badge = f"{detected_src.upper()} → {target_lang.upper()} · Chat AR · {ms}ms"
+                    badge = f"{detected_src.upper()} → {target_lang.upper()} · {provider} · {ms}ms"
                     self._translationReady.emit(plain_out, "", badge, "", pills)
                     return
 
@@ -853,13 +853,13 @@ class LiveTranslateFrame(QWidget):
                     ms = int((time.perf_counter() - t0) * 1000)
                     first = tr_list[0]
                     arrow = "⇄" if first.auto_flipped else "→"
-                    badge = f"{first.detected_source.upper()} {arrow} {first.target_lang.upper()} · AR · {ms}ms"
+                    badge = f"{first.detected_source.upper()} {arrow} {first.target_lang.upper()} · {first.provider} · {ms}ms"
                     self._translationReady.emit("\n".join(lines_plain), "", badge, "", pills)
                     return
 
                 # Side-panel mode (rich chat cards or plain text)
                 if ocr_res.is_chat:
-                    chat_msgs, detected_src, _provider = self._translator.translate_chat_messages(
+                    chat_msgs, detected_src, provider = self._translator.translate_chat_messages(
                         ocr_res.chat_messages,
                         target_lang=target_lang,
                         source_lang=source_lang,

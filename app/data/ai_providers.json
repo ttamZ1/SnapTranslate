@@ -1,0 +1,117 @@
+[
+  {
+    "id": "gemini",
+    "name": "Google Gemini (Miễn phí · Khuyên dùng)",
+    "name_en": "Google Gemini (Free · Recommended)",
+    "protocol": "gemini",
+    "base_url": "https://generativelanguage.googleapis.com/v1beta",
+    "default_model": "gemini-2.5-flash-lite",
+    "models": [
+      "gemini-2.5-flash-lite",
+      "gemini-2.5-flash",
+      "gemini-2.0-flash"
+    ],
+    "key_url": "https://aistudio.google.com/apikey",
+    "requires_key": true,
+    "show_base_url": false,
+    "short_badge": "Gemini"
+  },
+  {
+    "id": "groq",
+    "name": "Groq AI (Miễn phí · Siêu tốc)",
+    "name_en": "Groq AI (Free · Ultra-fast)",
+    "protocol": "openai",
+    "base_url": "https://api.groq.com/openai/v1",
+    "default_model": "llama-3.3-70b-versatile",
+    "models": [
+      "llama-3.3-70b-versatile",
+      "meta-llama/llama-4-scout-17b-16e-instruct",
+      "qwen/qwen3-32b"
+    ],
+    "key_url": "https://console.groq.com/keys",
+    "requires_key": true,
+    "show_base_url": false,
+    "short_badge": "Groq"
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek AI (Mạnh Trung ↔ Việt ↔ Anh)",
+    "name_en": "DeepSeek AI (Best for CJK & Asian)",
+    "protocol": "openai",
+    "base_url": "https://api.deepseek.com/v1",
+    "default_model": "deepseek-chat",
+    "models": [
+      "deepseek-chat"
+    ],
+    "key_url": "https://platform.deepseek.com/api_keys",
+    "requires_key": true,
+    "show_base_url": false,
+    "short_badge": "DeepSeek"
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter (Nhiều AI miễn phí)",
+    "name_en": "OpenRouter (Free & multi-model)",
+    "protocol": "openai",
+    "base_url": "https://openrouter.ai/api/v1",
+    "default_model": "google/gemini-2.0-flash-exp:free",
+    "models": [
+      "google/gemini-2.0-flash-exp:free",
+      "meta-llama/llama-3.3-70b-instruct:free",
+      "deepseek/deepseek-chat-v3-0324:free"
+    ],
+    "key_url": "https://openrouter.ai/keys",
+    "requires_key": true,
+    "show_base_url": false,
+    "short_badge": "OpenRouter"
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI (ChatGPT)",
+    "name_en": "OpenAI (ChatGPT)",
+    "protocol": "openai",
+    "base_url": "https://api.openai.com/v1",
+    "default_model": "gpt-4.1-mini",
+    "models": [
+      "gpt-4.1-mini",
+      "gpt-4.1-nano",
+      "gpt-4o-mini"
+    ],
+    "key_url": "https://platform.openai.com/api-keys",
+    "requires_key": true,
+    "show_base_url": false,
+    "short_badge": "ChatGPT"
+  },
+  {
+    "id": "deepl",
+    "name": "DeepL (Văn phong quốc tế)",
+    "name_en": "DeepL (International style)",
+    "protocol": "deepl",
+    "base_url": "https://api-free.deepl.com/v2",
+    "default_model": "deepl",
+    "models": [
+      "deepl"
+    ],
+    "key_url": "https://www.deepl.com/pro-api",
+    "requires_key": true,
+    "show_base_url": false,
+    "short_badge": "DeepL"
+  },
+  {
+    "id": "custom",
+    "name": "AI trên máy / Tùy chỉnh (Ollama, LM Studio...)",
+    "name_en": "Local / Custom AI (Ollama, LM Studio...)",
+    "protocol": "openai",
+    "base_url": "http://localhost:11434/v1",
+    "default_model": "qwen2.5:7b",
+    "models": [
+      "qwen2.5:7b",
+      "gemma3:4b",
+      "llama3.2"
+    ],
+    "key_url": "https://ollama.com/download",
+    "requires_key": false,
+    "show_base_url": true,
+    "short_badge": "Local AI"
+  }
+]

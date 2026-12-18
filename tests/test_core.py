@@ -262,6 +262,10 @@ def test_hotkeys_and_ui_smoke() -> None:
         toast = FloatingStatusToast()
         main_win = MainWindow(cfg, translator, hist, tts, ["en-US"], build_tray_icon())
         assert main_win._tgt_combo.count() >= 25, "Expected 25+ languages from catalog!"
+        assert main_win._tabs.count() == 4
+        assert main_win._tr_engine_combo.count() == 5
+        assert main_win._style_combo.count() == 4
+        assert main_win._ai_provider_combo.count() >= 6
         main_win.apply_language("en")
         assert main_win._tabs.tabText(0) == "Home"
         assert "RapidOCR" not in main_win._eng_combo.itemText(0)
@@ -307,7 +311,40 @@ def test_chat_layout_and_translation() -> None:
         tr.close()
 
 
+def test_ai_parser_glossary_and_slang() -> None:
+    from app.ai_translator import _extract_json_object, _build_single_system_prompt
+    from app.glossary import (
+        apply_glossary_shield,
+        parse_glossary_text,
+        restore_glossary_shield,
+    )
+    from app.text_norm import normalize_for_translation
+
+    # 1. AI JSON extraction with <think> reasoning block + markdown fences
+    raw_llm = '<think>translating slang</think>\n```json\n{"src": "zh-CN", "out": "Gói Team 25 đô một slot", "flipped": false}\n```'
+    parsed = _extract_json_object(raw_llm)
+    assert parsed is not None and parsed["out"] == "Gói Team 25 đô một slot" and parsed["src"] == "zh-CN"
+
+    # 2. Auto-flip prompt mentions both target and secondary dynamically
+    prompt = _build_single_system_prompt("vi", "auto", "natural", True, "ja", "- bug号 => acc bug")
+    assert "Tiếng Việt" in prompt and "日本語" in prompt and "bug号 => acc bug" in prompt
+
+    # 3. Glossary parsing + shield/restore
+    entries = parse_glossary_text("反重力 = Antigravity\nbug号 -> acc bug\n# comment\n席位 = slot")
+    assert len(entries) == 3
+    shielded, restores = apply_glossary_shield("只能反重力客户端买一个席位", entries, "vi")
+    assert "SNAPGLOSS" in shielded
+    restored = restore_glossary_shield(f"Chỉ dùng {restores[0][0]} mua 1 {restores[1][0]}", restores)
+    assert "Antigravity" in restored and "slot" in restored
+
+    # 4. Chinese chat currency & buy shorthand normalization
+    assert "$25" in normalize_for_translation("team 25刀一个席位")
+    assert "求购 220%" in normalize_for_translation("gemini vt3 220%收")
+    print("[PASS] AI JSON/reasoning parser, dynamic glossary shielding & CJK/VI slang normalization")
+
+
 if __name__ == "__main__":
+    test_ai_parser_glossary_and_slang()
     test_capture_and_black_detection()
     test_smart_line_merging()
     test_ocr_blocks_and_dark_mode()
