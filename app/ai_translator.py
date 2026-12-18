@@ -25,8 +25,10 @@ class AiTranslationOutput:
 _STYLE_GUIDES: dict[str, str] = {
     "natural": (
         "Translate into smooth, idiomatic, everyday {target_name} just like a native speaker "
-        "chatting naturally. Understand internet slang, tech/gaming abbreviations, and colloquial "
-        "phrases by meaning—NEVER translate idioms or slang word-for-word. Keep brand names, app names, "
+        "chatting naturally. Understand internet slang, Vietnamese texting abbreviations/teencode "
+        "(e.g. ko/k=không, đc/dc=được, mk=mình, mng=mọi người, bn=bạn/bao nhiêu, chx=chưa, nma=nhưng mà, "
+        "hnay=hôm nay, trc=trước, v=vậy, r=rồi, 1tr6=1.6 triệu, 7h30=7:30), and colloquial phrases "
+        "by meaning—NEVER translate idioms or slang word-for-word. Keep brand names, app names, "
         "usernames, @mentions, URLs, code, and common borrowed tech terms intact where natural."
     ),
     "formal": (

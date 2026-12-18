@@ -33,6 +33,12 @@ class TranslationClientTest {
         assertTrue(TranslationClient.normalizeChatSlang("team 25刀一个席位").contains("$25"))
         assertTrue(TranslationClient.normalizeChatSlang("gemini vt3 220%收").contains("求购 220%"))
         assertTrue(TranslationClient.normalizeChatSlang("loại ko share giá 1tr6").contains("1,6 triệu"))
+        assertEquals("gì vậy?", TranslationClient.normalizeChatSlang("gì v?"))
+        assertEquals("lâu vậy", TranslationClient.normalizeChatSlang("lâu v"))
+        val viChat = TranslationClient.normalizeChatSlang("mng ơi chx xong cv nma 30p nữa gửi liền nha, xl mng")
+        assertTrue(viChat.contains("mọi người") && viChat.contains("chưa") && viChat.contains("công việc") && viChat.contains("30 phút") && viChat.contains("xin lỗi"))
+        val enSafe = "Hello, please send me the report by 5pm in DC, latency is 150ms"
+        assertEquals(enSafe, TranslationClient.normalizeChatSlang(enSafe))
 
         val gloss = TranslationClient.parseGlossary("反重力 = Antigravity\n席位 = slot")
         val (shielded, restores) = TranslationClient.applyGlossaryShield("只能反重力买席位", gloss, "vi")

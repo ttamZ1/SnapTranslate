@@ -457,7 +457,60 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
         private val THINK_RE = Regex("<think>.*?</think>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
         private val FENCE_RE = Regex("^```(?:json)?\\s*|\\s*```$", RegexOption.IGNORE_CASE)
         private val VI_DIAC_RE = Regex("[ăâđêôơưĂÂĐÊÔƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỷỹỵ]")
+        private val VI_TONE_RE = Regex("[àáãèéìíòóõùúýÀÁÃÈÉÌÍÒÓÕÙÚÝ]")
+        private val VI_ACCENT_WORD_RE = Regex("(?<!\\w)(?:gì|có|là|và|của|này|nhé|nha|chỉ|rất|mà|vì|từ|về|đó|nó|họ|tôi|mình|nhưng|còn|chưa|rồi|làm|nói|đi|lại|quá|nhiều|sao|thì|không|được|vậy)(?!\\w)", RegexOption.IGNORE_CASE)
+        private val VI_SHORTHAND_MARKERS_RE = Regex("\\b(?:mng|mn|hnay|hqua|hqa|ngmai|chx|nma|trc|ntn|trl|cty|sdt|sđt|stk|hsd|hdsd|ksao|xloi|bthg|bth|thgian|tgian|nhìu|nhiu|ngta|cbi|cbị|ktra|đag|dag|cug|cũg|cx|đc|dc|ko|k0|khong|hok|hông|mik|mjh|mk|tks|lun|bik|bít|rùi|ròi|đchi|cviec|vđề|vđ|kđc|kdc|kođc|tnhien|nhg|nhưg|đúg|đug|ae|ace)\\b", RegexOption.IGNORE_CASE)
+        private val VI_COMMON_RE = Regex("\\b(?:khong|duoc|minh|loai|rieng|nhien|nhung|viet|dong|cho|voi|nay|kia|sao|nao|nhieu|gui|xem|thu|nhe|nha|oi|luon|chua|roi|khac|qua|rat|dep|tot|nhanh|cham|dang|cung|lam|xong|chao|cam|xin|loi|khach|hang|tien|ngay|mai|sang|chieu|toi|gio|phut|chut|nua|dau|vay|nhau|cua)\\b", RegexOption.IGNORE_CASE)
+        private val EN_STRONG_RE = Regex("\\b(?:the|is|are|was|were|please|with|from|this|that|have|has|your|will|would|should|could|about|there|their|which|because|thanks|hello)\\b", RegexOption.IGNORE_CASE)
         private val CJK_RE = Regex("[\\u4e00-\\u9fff]")
+
+        private val VI_EXACT_MAP: List<Pair<Regex, String>> = listOf(
+            "kođc" to "không được", "kđc" to "không được", "kdc" to "không được",
+            "khong" to "không", "ko" to "không", "k0" to "không", "kg" to "không",
+            "hok" to "không", "hem" to "không", "hông" to "không", "k" to "không",
+            "đc" to "được", "dc" to "được", "chx" to "chưa",
+            "đag" to "đang", "dag" to "đang", "đg" to "đang", "dg" to "đang",
+            "cx" to "cũng", "cug" to "cũng", "cũg" to "cũng",
+            "mk" to "mình", "mik" to "mình", "mjh" to "mình", "mh" to "mình",
+            "mng" to "mọi người", "mn" to "mọi người", "ae" to "anh em", "ace" to "anh chị em",
+            "ngta" to "người ta", "ng" to "người", "ny" to "người yêu", "vk" to "vợ",
+            "cty" to "công ty", "nv" to "nhân viên", "sp" to "sản phẩm", "dv" to "dịch vụ",
+            "sl" to "số lượng", "sdt" to "số điện thoại", "sđt" to "số điện thoại",
+            "đt" to "điện thoại", "đth" to "điện thoại", "đchi" to "địa chỉ", "stk" to "số tài khoản",
+            "hsd" to "hạn sử dụng", "hdsd" to "hướng dẫn sử dụng", "hd" to "hướng dẫn",
+            "gt" to "giới thiệu", "sd" to "sử dụng", "kt" to "kiểm tra", "ktra" to "kiểm tra",
+            "cbi" to "chuẩn bị", "cbị" to "chuẩn bị", "trl" to "trả lời", "rep" to "trả lời",
+            "ib" to "nhắn tin riêng", "inb" to "nhắn tin riêng", "ibox" to "nhắn tin riêng",
+            "lh" to "liên hệ", "lm" to "làm", "ns" to "nói", "bik" to "biết", "bít" to "biết", "bit" to "biết",
+            "bthg" to "bình thường", "bth" to "bình thường", "ntn" to "như thế nào", "tsao" to "tại sao",
+            "nma" to "nhưng mà", "nmà" to "nhưng mà", "nhg" to "nhưng", "nhưg" to "nhưng",
+            "tnhien" to "tuy nhiên", "vs" to "với", "trg" to "trong", "trc" to "trước",
+            "hnay" to "hôm nay", "hqua" to "hôm qua", "hqa" to "hôm qua", "ngmai" to "ngày mai",
+            "thgian" to "thời gian", "tgian" to "thời gian", "tg" to "thời gian",
+            "cviec" to "công việc", "cv" to "công việc", "vđề" to "vấn đề", "vđ" to "vấn đề",
+            "nhìu" to "nhiều", "nhiu" to "nhiều", "lun" to "luôn", "luon" to "luôn",
+            "rùi" to "rồi", "ròi" to "rồi", "wa" to "quá", "wá" to "quá", "qá" to "quá",
+            "zậy" to "vậy", "xl" to "xin lỗi", "xloi" to "xin lỗi", "ksao" to "không sao",
+            "ks" to "không sao", "tks" to "cảm ơn", "thx" to "cảm ơn", "dth" to "dễ thương",
+            "đúg" to "đúng", "đug" to "đúng", "vdu" to "ví dụ", "vd" to "ví dụ", "vv" to "vân vân",
+            "bđầu" to "bắt đầu", "kthúc" to "kết thúc", "vnđ" to "VND"
+        ).sortedByDescending { it.first.length }.map { (k, v) ->
+            Regex("(?<!\\w)${Regex.escape(k)}(?!\\w)", RegexOption.IGNORE_CASE) to v
+        }
+
+        fun isLikelyVietnamese(text: String): Boolean {
+            if (VI_DIAC_RE.containsMatchIn(text)) return true
+            if (VI_TONE_RE.containsMatchIn(text) && VI_ACCENT_WORD_RE.containsMatchIn(text)) return true
+            if (EN_STRONG_RE.findAll(text).count() >= 2) return false
+            val markers = VI_SHORTHAND_MARKERS_RE.findAll(text)
+                .map { it.value }
+                .filter { !(it.length <= 2 && it == it.uppercase()) }
+                .toList()
+            if (markers.size >= 2) return true
+            val common = VI_COMMON_RE.findAll(text).count()
+            if (common >= 2) return true
+            return markers.isNotEmpty() && common >= 1
+        }
 
         fun sameBaseLang(a: String, b: String): Boolean {
             return a.substringBefore("-").equals(b.substringBefore("-"), ignoreCase = true)
@@ -505,14 +558,54 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
                 out = Regex("(\\d+(?:\\.\\d+)?%)\\s*收(?=\\s|$|[，。！？,.!?])").replace(out) { m -> "求购 " + m.groupValues[1] }
                 return out
             }
-            if (!VI_DIAC_RE.containsMatchIn(out)) return out
+            if (!isLikelyVietnamese(out)) return out
+
+            // Currency, time & weekday shorthand
             out = Regex("\\b(\\d+)\\s*tr\\s*(\\d{1,2})\\b", RegexOption.IGNORE_CASE).replace(out, "$1,$2 triệu")
             out = Regex("\\b(\\d+)\\s*tr\\b", RegexOption.IGNORE_CASE).replace(out, "$1 triệu")
-            out = Regex("\\b(?:ko|khong|k0)\\b", RegexOption.IGNORE_CASE).replace(out, "không")
-            out = Regex("\\b(?:đc|dc)\\b", RegexOption.IGNORE_CASE).replace(out, "được")
-            out = Regex("\\b(?:mng|mn)\\b", RegexOption.IGNORE_CASE).replace(out, "mọi người")
+            out = Regex("\\b(\\d{2,4})\\s*k\\b", RegexOption.IGNORE_CASE).replace(out) { m ->
+                if (m.groupValues[1] == "4") m.value else "${m.groupValues[1]} nghìn"
+            }
+            out = Regex("\\b([01]?\\d|2[0-3])h([0-5]\\d)\\b", RegexOption.IGNORE_CASE).replace(out, "$1 giờ $2")
+            out = Regex("\\b([01]?\\d|2[0-3])h(?=\\s|$|[,.!?])", RegexOption.IGNORE_CASE).replace(out, "$1 giờ")
+            out = Regex("\\b(\\d{1,3})p(?=\\s|$|[,.!?])", RegexOption.IGNORE_CASE).replace(out, "$1 phút")
+            val wdMap = mapOf("t2" to "Thứ 2", "t3" to "Thứ 3", "t4" to "Thứ 4", "t5" to "Thứ 5", "t6" to "Thứ 6", "t7" to "Thứ 7", "cn" to "Chủ Nhật")
+            out = Regex("\\b(t[2-7]|cn)\\b", RegexOption.IGNORE_CASE).replace(out) { m -> wdMap[m.value.lowercase()] ?: m.value }
+
+            // Context-aware disambiguation
+            out = Regex("(?<!\\w)m\\.n(?!\\w)", RegexOption.IGNORE_CASE).replace(out, "mọi người")
+            out = Regex("(?<!\\w)a/e(?!\\w)", RegexOption.IGNORE_CASE).replace(out, "anh em")
             out = Regex("\\bviệt\\s+nam\\s+đồng\\b", RegexOption.IGNORE_CASE).replace(out, "VND")
-            return out
+            out = Regex("\\bvk\\s+ck\\b", RegexOption.IGNORE_CASE).replace(out, "vợ chồng")
+            out = Regex("\\b(giá|hết|tầm|khoảng|mất|tổng|là|tới|cỡ|còn)\\s+bn\\b", RegexOption.IGNORE_CASE).replace(out, "$1 bao nhiêu")
+            out = Regex("\\bbn\\s+(tiền|tuổi|người|cái|chiếc|bộ|phút|giờ|ngày|tháng|năm|lâu|lần)\\b", RegexOption.IGNORE_CASE).replace(out, "bao nhiêu $1")
+            out = Regex("\\bbn\\s*\\?", RegexOption.IGNORE_CASE).replace(out, "bao nhiêu?")
+            out = Regex("\\bbn\\b", RegexOption.IGNORE_CASE).replace(out, "bạn")
+            out = Regex("\\b(còn|hết|có|không|ko|k|phiếu|thẻ|chế độ|thời gian)\\s+bh\\b", RegexOption.IGNORE_CASE).replace(out, "$1 bảo hành")
+            out = Regex("\\bbh\\b", RegexOption.IGNORE_CASE).replace(out, "bao giờ")
+            out = Regex("\\b(không|ko|k|chưa|chx|ai|có|đâu|sao|mình|mk|tôi|em|anh|chị|bạn)\\s+bt\\b", RegexOption.IGNORE_CASE).replace(out, "$1 biết")
+            out = Regex("\\bbt\\b", RegexOption.IGNORE_CASE).replace(out, "bình thường")
+            out = Regex("(?<!\\w)(?:đk|dk)\\s+(tài khoản|gói|khóa|lớp|học|thi|mua|nhận|thành viên)\\b", RegexOption.IGNORE_CASE).replace(out, "đăng ký $1")
+            out = Regex("(?<!\\w)(?:đk|dk)(?!\\w)", RegexOption.IGNORE_CASE).replace(out, "được")
+            out = Regex("\\b(gửi|chào|chăm sóc|hỗ trợ|tư vấn|cho|bên|của|với)\\s+kh\\b", RegexOption.IGNORE_CASE).replace(out, "$1 khách hàng")
+            out = Regex("\\bkh\\b", RegexOption.IGNORE_CASE).replace(out, "không")
+            out = Regex("\\bck\\s+ơi\\b", RegexOption.IGNORE_CASE).replace(out, "chồng ơi")
+            out = Regex("\\bck\\b", RegexOption.IGNORE_CASE).replace(out, "chuyển khoản")
+            out = Regex("\\b(đã|chưa|chx|cách|hình thức|chờ|mới|ms)\\s+tt\\b", RegexOption.IGNORE_CASE).replace(out, "$1 thanh toán")
+            out = Regex("\\b(gửi|xem|điền|cho|xin|cập nhật|kiểm tra|ktra)\\s+tt\\b", RegexOption.IGNORE_CASE).replace(out, "$1 thông tin")
+            out = Regex("\\b(đang|đag|dag|muốn|vào|ra|ngồi|đi|nói|đâu|vừa|mới|chưa|ko|không)\\s+nc\\b", RegexOption.IGNORE_CASE).replace(out, "$1 nói chuyện")
+            out = Regex("\\b(uống|chai|ly|cốc|nấu|đun|đổ|mưa|lọc)\\s+nc\\b", RegexOption.IGNORE_CASE).replace(out, "$1 nước")
+            out = Regex("\\b(chào|gửi|nhờ|cảm ơn|tks|cho|với|của|hỏi|nhắn|giúp)\\s+b\\b", RegexOption.IGNORE_CASE).replace(out, "$1 bạn")
+            out = Regex("\\bb\\s+(ơi|nhé|nha|ạ|nhỉ|à|ktra|kiểm tra|xem|gửi|giúp|nhắn|có|đang|đã|chưa|ko|không)\\b", RegexOption.IGNORE_CASE).replace(out, "bạn $1")
+            out = Regex("(?<![\\d\\w])ms(?!\\w)", RegexOption.IGNORE_CASE).replace(out, "mới")
+            out = Regex("(?<!\\w)j(?!\\w)", RegexOption.IGNORE_CASE).replace(out, "gì")
+            out = Regex("(?<=\\s)r(?=\\s|$|[,.!?])", RegexOption.IGNORE_CASE).replace(out, "rồi")
+            out = Regex("(?<=\\s)[vz](?=\\s*(?:$|[,.!?]|nhỉ|ạ|ta|trời|ơi|bạn|bn|shop|anh|chị|em))", RegexOption.IGNORE_CASE).replace(out, "vậy")
+
+            for ((re, repl) in VI_EXACT_MAP) {
+                out = re.replace(out, repl)
+            }
+            return out.replace(Regex("\\s{2,}"), " ").trim()
         }
 
         fun parseGlossary(rawText: String): List<Pair<String, String>> {
@@ -602,7 +695,7 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
                 "formal" -> "Translate into clear, polished, professional $targetLang for business or articles."
                 "concise" -> "Translate into crisp, concise, natural $targetLang suitable for subtitles or screen overlay."
                 "literal" -> "Translate accurately into clear $targetLang staying close to original structure."
-                else -> "Translate into smooth, idiomatic, everyday $targetLang like a native speaker chatting naturally. Understand internet slang, tech/gaming terms by meaning—never translate word-for-word. Keep brand/app names, URLs, and @mentions natural."
+                else -> "Translate into smooth, idiomatic, everyday $targetLang like a native speaker chatting naturally. Understand internet slang and Vietnamese texting abbreviations (ko/k=không, đc/dc=được, mk=mình, mng=mọi người, bn=bạn/bao nhiêu, chx=chưa, nma=nhưng mà, hnay=hôm nay, v=vậy, r=rồi, 7h30=7:30) by meaning—never translate word-for-word. Keep brand/app names, URLs, and @mentions natural."
             }
             val lines = mutableListOf("You are an expert bilingual translator.", styleGuide)
             if (sourceLang.isNotBlank() && sourceLang != "auto") {

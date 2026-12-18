@@ -353,10 +353,19 @@ def test_ai_parser_glossary_and_slang() -> None:
     restored = restore_glossary_shield(f"Chỉ dùng {restores[0][0]} mua 1 {restores[1][0]}", restores)
     assert "Antigravity" in restored and "slot" in restored
 
-    # 4. Chinese chat currency & buy shorthand normalization
+    # 4. Chinese & comprehensive Vietnamese shorthand/teencode normalization + English/French safety
     assert "$25" in normalize_for_translation("team 25刀一个席位")
     assert "求购 220%" in normalize_for_translation("gemini vt3 220%收")
-    print("[PASS] AI JSON/reasoning parser, dynamic glossary shielding & CJK/VI slang normalization")
+    assert normalize_for_translation("gì v?") == "gì vậy?"
+    assert normalize_for_translation("lâu v") == "lâu vậy"
+    vi_norm = normalize_for_translation("sp này giá bn v shop, còn bh ko, ib sdt cho mk vs")
+    assert "sản phẩm" in vi_norm and "bao nhiêu vậy" in vi_norm and "bảo hành không" in vi_norm and "số điện thoại" in vi_norm
+    vi_unaccent = normalize_for_translation("hnay ko dc r bn oi, t2 9h30 gui file cho mk vs nhe")
+    assert "hôm nay không được rồi bạn" in vi_unaccent and "Thứ 2 9 giờ 30" in vi_unaccent
+    en_safe = "Hello, please send me the report by 5pm in DC, latency is 150ms"
+    assert normalize_for_translation(en_safe) == en_safe
+    assert normalize_for_translation("Bonjour à tous, comment allez-vous?") == "Bonjour à tous, comment allez-vous?"
+    print("[PASS] AI JSON/reasoning parser, dynamic glossary shielding & CJK/VI shorthand normalization")
 
 
 if __name__ == "__main__":
