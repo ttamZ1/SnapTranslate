@@ -161,7 +161,7 @@ class AppPrefs(context: Context) {
 
     companion object {
         const val DEFAULT_GLOSSARY_TEXT =
-            "反重力客户端 = Antigravity\n反重力 = Antigravity\nbug号 = acc bug\n一个席位 = 1 slot\n席位 = slot\n秒结款 = thanh toán ngay"
+            "deadline = hạn chót\nASAP = càng sớm càng tốt\nFYI = gửi bạn tham khảo\ngg = chơi hay lắm\nafk = tạm rời máy"
 
         val TARGET_LANGUAGES = listOf(
             "vi" to "Tiếng Việt",

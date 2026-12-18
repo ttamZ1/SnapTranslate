@@ -13,13 +13,17 @@
 
 ## Screenshots & Demos
 
-| Windows Main Dashboard | Smart AI & Personal Glossary |
+| Quick Welcome Setup | Minimalist Home (`Windows`) |
 |---|---|
-| ![Main Dashboard](docs/images/demo_4_main_dashboard.png) | ![Smart AI and Glossary](docs/images/demo_5_ai_and_glossary.png) |
+| ![Welcome Setup](docs/images/demo_6_welcome.png) | ![Main Dashboard](docs/images/demo_4_main_dashboard.png) |
 
-| Live Chat-Aware Overlay (`Alt + W`) | Instant Input Replace (`Alt + T`) & Android App |
+| Live Translate Over Group Chat (`Alt + W`) | Instant Chat Replace (`Alt + T`) & Card (`Alt + X`) |
 |---|---|
-| ![Live AR Telegram](docs/images/demo_1_live_ar_telegram.png) | ![Alt+T Replace](docs/images/demo_2_replace_and_card.png) |
+| ![Live Translate Chat](docs/images/demo_1_live_ar_telegram.png) | ![Instant Chat Replace](docs/images/demo_2_replace_and_card.png) |
+
+| Smart AI & Personal Glossary | Native Android App (Floating Bubble) |
+|---|---|
+| ![Smart AI and Glossary](docs/images/demo_5_ai_and_glossary.png) | ![Android App](docs/images/demo_3_android_and_features.png) |
 
 ---
 
@@ -61,7 +65,7 @@ flowchart LR
 - **Smart Context-Aware AI Translation + 4 Tones + Personal Glossary:** Works out of the box with zero API keys using **Microsoft Neural + chat slang normalization + custom glossary shielding**, or paste a free **Google Gemini / Groq / OpenRouter** key (or connect **DeepSeek / ChatGPT / DeepL / local Ollama & LM Studio**) for truly natural, native-sounding translations that understand chat slang, conversation context, and 4 tones (*Natural / Polished / Concise / Literal*).
 - **30+ Languages & Auto-Synced Plain UI:** Data-driven language catalog (`app/data/languages.json`) with dynamic reverse pairs and everyday jargon-free labels across all 30 languages.
 - **`Alt + X` — Instant Region Translate (Floating Fluent Card):** Smooth translucent cutout overlay across multi-monitor & mixed-DPI setups (100% / 125% / 150% / 200%) with pixel-exact Win32 coordinate mapping and **~30ms native WinRT OCR fast-path** for English.
-- **`Alt + T` — Instant Input Translate & Replace (Zero-OCR Chat Reply):** Type in your native language inside **any** input box (Telegram, Discord, Slack, Chrome, games), press `Alt + T`, and SnapTranslate translates (~80ms, expanding chat shorthand like `1tr6` → `1.6 million`) and **replaces the text directly in place**—just hit Enter to send (and `Ctrl + Z` to undo anytime).
+- **`Alt + T` — Instant Input Translate & Replace (Zero-OCR Chat Reply):** Type in your native language inside **any** input box (Telegram, Discord, Slack, Gmail, Messenger, games), press `Alt + T`, and SnapTranslate translates (~150ms) and **replaces the text directly in place**—just hit Enter to send (and `Ctrl + Z` to undo anytime).
 - **`Alt + Z` — In-Place AR Overlay:** Samples each text block's local background color, picks a high-contrast WCAG foreground color, and renders auto-fitted translated pills directly over the original text.
 - **`Alt + W` — Live Pin Frame (In-Place AR + Docked Side Panel):** Defaults to **flicker-free, click-through Live In-Place AR**—paints translated pills directly over moving chat/subtitles/games while using `WDA_EXCLUDEFROMCAPTURE` on its own overlay layer so you can scroll and click right through the translations with zero blinking and zero self-capture loops. Toggle **`Dịch đè`** off anytime to switch to the docked scrollable side panel.
 - **`Alt + C` — Fast OCR Copy:** Drag any region to extract and copy text directly to the clipboard.
