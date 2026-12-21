@@ -78,6 +78,23 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
         }
 
         val preferGoogle = mode == "google"
+        // Single-hop local auto-flip short-circuit (2x faster VI->EN / CJK->EN on mobile!)
+        if (
+            smartAutoFlip &&
+            sourceLang == "auto" &&
+            secondaryLang.isNotBlank() &&
+            !sameBaseLang(targetLang, secondaryLang)
+        ) {
+            val localHint = explicitScriptHintForEdge(cleaned).ifEmpty {
+                if (isLikelyVietnamese(cleaned)) "vi" else ""
+            }
+            if (localHint.isNotEmpty() && sameBaseLang(normEdgeDetected(localHint), targetLang)) {
+                val detLocal = normEdgeDetected(localHint)
+                val flipped = translateOnceFree(cleaned, secondaryLang, detLocal, sig, preferGoogle, glossary)
+                return flipped.copy(detectedSource = detLocal, autoFlipped = true)
+            }
+        }
+
         val first = translateOnceFree(cleaned, targetLang, sourceLang, sig, preferGoogle, glossary)
         if (
             smartAutoFlip &&

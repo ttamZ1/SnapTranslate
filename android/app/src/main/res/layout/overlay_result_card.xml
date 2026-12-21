@@ -63,9 +63,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:lineSpacingExtra="3dp"
-            android:text="Đang nhận diện và dịch..."
+            android:text="Đang đọc chữ và dịch..."
             android:textColor="#F8FAFC"
-            android:textIsSelectable="true"
             android:textSize="15sp" />
     </ScrollView>
 
@@ -87,7 +86,6 @@
         android:background="#CC1E293B"
         android:padding="8dp"
         android:textColor="#CBD5E1"
-        android:textIsSelectable="true"
         android:textSize="12.5sp"
         android:visibility="gone" />
 

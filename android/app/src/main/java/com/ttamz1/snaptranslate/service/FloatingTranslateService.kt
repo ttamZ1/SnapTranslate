@@ -11,6 +11,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -21,6 +22,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.util.DisplayMetrics
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -69,6 +71,8 @@ class FloatingTranslateService : Service() {
     private var tts: TextToSpeech? = null
 
     private var lastInPlaceBlocks: List<InPlaceTranslatedBlock> = emptyList()
+    private var preOverlaySnapshot: Bitmap? = null
+    private var selectingBusy = false
     private val dimBubbleRunnable = Runnable {
         bubbleView?.animate()?.alpha(0.46f)?.setDuration(250)?.start()
     }
@@ -102,22 +106,40 @@ class FloatingTranslateService : Service() {
                 }
 
                 // Mandatory on Android 14+: enter foreground with mediaProjection type BEFORE getMediaProjection
-                startForegroundCompat()
+                try {
+                    startForegroundCompat()
 
-                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                val projection = mpm.getMediaProjection(resultCode, data)
-                if (projection == null) {
+                    val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                    val projection = mpm.getMediaProjection(resultCode, data)
+                    if (projection == null) {
+                        Toast.makeText(this, "Không lấy được quyền đọc màn hình.", Toast.LENGTH_SHORT).show()
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
+
+                    capturer?.release()
+                    capturer = ScreenRegionCapturer(this, projection) {
+                        mainHandler.post {
+                            Toast.makeText(
+                                this@FloatingTranslateService,
+                                "Quyền đọc màn hình đã dừng. Hãy bật lại bong bóng trong app.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            stopSelf()
+                        }
+                    }
+
+                    showFloatingBubble()
+                    isRunning = true
+                } catch (e: Throwable) {
+                    Toast.makeText(
+                        this,
+                        "Lỗi bật bong bóng dịch: ${e.message ?: e.javaClass.simpleName}",
+                        Toast.LENGTH_LONG
+                    ).show()
                     stopSelf()
                     return START_NOT_STICKY
                 }
-
-                capturer?.release()
-                capturer = ScreenRegionCapturer(this, projection) {
-                    mainHandler.post { stopSelf() }
-                }
-
-                showFloatingBubble()
-                isRunning = true
             }
         }
         return START_NOT_STICKY
@@ -200,6 +222,7 @@ class FloatingTranslateService : Service() {
         var initX = 0
         var initY = 0
         var moved = false
+        val touchSlop = (14 * density).toInt()
 
         bubble.setOnTouchListener { v, event ->
             when (event.actionMasked) {
@@ -217,10 +240,14 @@ class FloatingTranslateService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downX).toInt()
                     val dy = (event.rawY - downY).toInt()
-                    if (abs(dx) > 10 || abs(dy) > 10) moved = true
-                    params.x = initX + dx
-                    params.y = initY + dy
-                    wm.updateViewLayout(v, params)
+                    if (!moved && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        moved = true
+                    }
+                    if (moved) {
+                        params.x = initX + dx
+                        params.y = initY + dy
+                        wm.updateViewLayout(v, params)
+                    }
                     true
                 }
 
@@ -256,55 +283,104 @@ class FloatingTranslateService : Service() {
         mainHandler.postDelayed(dimBubbleRunnable, 2800)
     }
 
+    private fun recycleSnapshot() {
+        val snap = preOverlaySnapshot
+        preOverlaySnapshot = null
+        if (snap != null && !snap.isRecycled) {
+            runCatching { snap.recycle() }
+        }
+    }
+
     private fun openRegionSelector() {
+        if (selectingBusy) return
+        selectingBusy = true
         removeOverlay(resultCardView).also { resultCardView = null }
         removeOverlay(inPlaceOverlay).also { inPlaceOverlay = null }
         removeOverlay(selectOverlay).also { selectOverlay = null }
+        recycleSnapshot()
         bubbleView?.visibility = View.INVISIBLE
 
-        val ui = UiStrings.of(prefs.targetLang)
-        val selector = RegionSelectOverlayView(
-            context = this,
-            hintText = ui.regionHint,
-            onRegionSelected = { rect ->
-                removeOverlay(selectOverlay).also { selectOverlay = null }
-                processSelectedRegion(rect)
-            },
-            onCancelled = {
-                removeOverlay(selectOverlay).also { selectOverlay = null }
-                bubbleView?.visibility = View.VISIBLE
-                scheduleBubbleDim()
-            }
-        )
+        scope.launch {
+            try {
+                // Capture clean full-screen RAM snapshot BEFORE drawing the dark selector overlay!
+                delay(45)
+                preOverlaySnapshot = withContext(Dispatchers.IO) {
+                    capturer?.captureCleanSnapshot()
+                }
 
-        val params = fullScreenOverlayParams(focusable = true)
-        selectOverlay = selector
-        wm.addView(selector, params)
+                val ui = UiStrings.of(prefs.targetLang)
+                val selector = RegionSelectOverlayView(
+                    context = this@FloatingTranslateService,
+                    hintText = ui.regionHint,
+                    onRegionSelected = { rect ->
+                        removeOverlay(selectOverlay).also { selectOverlay = null }
+                        selectingBusy = false
+                        processSelectedRegion(rect)
+                    },
+                    onCancelled = {
+                        removeOverlay(selectOverlay).also { selectOverlay = null }
+                        recycleSnapshot()
+                        selectingBusy = false
+                        bubbleView?.visibility = View.VISIBLE
+                        scheduleBubbleDim()
+                    }
+                )
+
+                val params = fullScreenOverlayParams(focusable = true)
+                selectOverlay = selector
+                wm.addView(selector, params)
+            } catch (e: Throwable) {
+                selectingBusy = false
+                recycleSnapshot()
+                bubbleView?.visibility = View.VISIBLE
+                Toast.makeText(
+                    this@FloatingTranslateService,
+                    "Không mở được khung khoanh: ${e.message ?: e.javaClass.simpleName}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 
     private fun processSelectedRegion(region: Rect) {
         scope.launch {
             val t0 = System.currentTimeMillis()
-            // Allow SurfaceFlinger ~75ms to clear selector overlay cleanly before grabbing 1 frame
-            delay(75)
-
-            val bitmap = withContext(Dispatchers.IO) {
-                capturer?.captureRegion(region)
-            }
-            bubbleView?.visibility = View.VISIBLE
-            scheduleBubbleDim()
-
-            if (bitmap == null) {
-                Toast.makeText(
-                    this@FloatingTranslateService,
-                    "Không lấy được khung hình màn hình.",
-                    Toast.LENGTH_SHORT
-                ).show()
-                return@launch
-            }
+            val ui = UiStrings.of(prefs.targetLang)
+            val snapshot = preOverlaySnapshot
+            preOverlaySnapshot = null
+            var bitmap: Bitmap? = null
 
             try {
-                val ui = UiStrings.of(prefs.targetLang)
+                // Allow compositor ~65ms to clear selector overlay cleanly before cropping
+                delay(65)
+
+                bitmap = withContext(Dispatchers.IO) {
+                    capturer?.captureRegion(region, snapshot)
+                }
+                bubbleView?.visibility = View.VISIBLE
+                scheduleBubbleDim()
+
+                if (bitmap == null) {
+                    Toast.makeText(
+                        this@FloatingTranslateService,
+                        "Không lấy được hình màn hình. Hãy thử tắt rồi bật lại bong bóng và chọn 'Toàn màn hình'.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+
+                // Show immediate visual loading feedback card right after finger lifts!
+                showResultCard(
+                    anchor = region,
+                    badge = "✦ ...",
+                    translated = "Đang đọc chữ và dịch...",
+                    original = "",
+                    detectedLang = prefs.targetLang,
+                    targetLang = prefs.targetLang,
+                    meta = "",
+                    canInPlace = false
+                )
+
                 if (OcrProcessor.isSolidBlackFrame(bitmap)) {
                     showResultCard(
                         anchor = region,
@@ -437,20 +513,30 @@ class FloatingTranslateService : Service() {
                         canInPlace = lastInPlaceBlocks.isNotEmpty()
                     )
                 }
-            } catch (e: Exception) {
-                showResultCard(
-                    anchor = region,
-                    badge = "Lỗi xử lý",
-                    translated = e.message ?: "Đã xảy ra lỗi khi dịch.",
-                    original = "",
-                    detectedLang = "vi",
-                    targetLang = prefs.targetLang,
-                    meta = "",
-                    canInPlace = false
-                )
+            } catch (e: Throwable) {
+                bubbleView?.visibility = View.VISIBLE
+                scheduleBubbleDim()
+                val errMsg = e.message ?: e.javaClass.simpleName
+                runCatching {
+                    showResultCard(
+                        anchor = region,
+                        badge = "Lỗi xử lý",
+                        translated = errMsg,
+                        original = "",
+                        detectedLang = "vi",
+                        targetLang = prefs.targetLang,
+                        meta = "",
+                        canInPlace = false
+                    )
+                }.onFailure {
+                    Toast.makeText(this@FloatingTranslateService, "Lỗi dịch: $errMsg", Toast.LENGTH_LONG).show()
+                }
             } finally {
-                if (!bitmap.isRecycled) {
-                    bitmap.recycle()
+                if (bitmap != null && !bitmap.isRecycled) {
+                    runCatching { bitmap.recycle() }
+                }
+                if (snapshot != null && !snapshot.isRecycled) {
+                    runCatching { snapshot.recycle() }
                 }
             }
         }
@@ -480,7 +566,8 @@ class FloatingTranslateService : Service() {
     ) {
         removeOverlay(resultCardView).also { resultCardView = null }
 
-        val card = LayoutInflater.from(this).inflate(R.layout.overlay_result_card, null)
+        val themedCtx = ContextThemeWrapper(this, R.style.Theme_SnapTranslate)
+        val card = LayoutInflater.from(themedCtx).inflate(R.layout.overlay_result_card, null)
         val tvBadge = card.findViewById<TextView>(R.id.tvBadge)
         val tvTranslated = card.findViewById<TextView>(R.id.tvTranslated)
         val tvToggleOriginal = card.findViewById<TextView>(R.id.tvToggleOriginal)
@@ -607,6 +694,7 @@ class FloatingTranslateService : Service() {
         removeOverlay(resultCardView)
         removeOverlay(inPlaceOverlay)
         removeOverlay(bubbleView)
+        recycleSnapshot()
         capturer?.release()
         ocr.close()
         tts?.shutdown()

@@ -82,7 +82,8 @@ class RegionSelectOverlayView(
     }
 
     init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        // Software layer guarantees PorterDuff.Mode.CLEAR cuts out transparently on all Android GPUs
+        setLayerType(LAYER_TYPE_SOFTWARE, null)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -115,17 +116,22 @@ class RegionSelectOverlayView(
             MotionEvent.ACTION_UP -> {
                 if (!dragging) return true
                 dragging = false
+                curX = event.x
+                curY = event.y
                 curRawX = event.rawX
                 curRawY = event.rawY
 
-                val left = min(startRawX, curRawX).toInt()
-                val top = min(startRawY, curRawY).toInt()
-                val right = max(startRawX, curRawX).toInt()
-                val bottom = max(startRawY, curRawY).toInt()
+                // Use exact view-on-screen offset so notch/status-bar coordinates align 1:1 with VirtualDisplay
+                val loc = IntArray(2)
+                getLocationOnScreen(loc)
+                val sx0 = loc[0] + min(startX, curX).toInt()
+                val sy0 = loc[1] + min(startY, curY).toInt()
+                val sx1 = loc[0] + max(startX, curX).toInt()
+                val sy1 = loc[1] + max(startY, curY).toInt()
 
-                val minSize = (24 * density).toInt()
-                if (right - left >= minSize && bottom - top >= minSize) {
-                    onRegionSelected(Rect(left, top, right, bottom))
+                val minSize = (20 * density).toInt()
+                if (sx1 - sx0 >= minSize && sy1 - sy0 >= minSize) {
+                    onRegionSelected(Rect(sx0, sy0, sx1, sy1))
                 } else {
                     onCancelled()
                 }
