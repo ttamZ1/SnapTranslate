@@ -268,6 +268,8 @@ def test_hotkeys_and_ui_smoke() -> None:
         assert main_win._tabs.count() == 2
         assert main_win._tr_engine_combo.count() == 5
         assert main_win._style_combo.count() == 4
+        assert main_win._currency_combo.count() >= 12
+        assert main_win._curr_mode_combo.count() == 3
         assert main_win._ai_provider_combo.count() >= 6
         # Verify gentle onboarding starts on first launch & transitions cleanly to Home
         assert main_win._stack.currentIndex() == MainWindow.PAGE_ONBOARDING
@@ -368,8 +370,52 @@ def test_ai_parser_glossary_and_slang() -> None:
     print("[PASS] AI JSON/reasoning parser, dynamic glossary shielding & CJK/VI shorthand normalization")
 
 
+def test_currency_converter() -> None:
+    from app.currency import CurrencyConverter, detect_prices
+
+    # 1. Detect Vietnamese shorthand & full forms
+    vi_prices = detect_prices("cái áo 150k vnd, loại xịn 1tr6, 2 củ 5, tổng 500.000đ")
+    assert [p.currency for p in vi_prices] == ["VND", "VND", "VND", "VND"], vi_prices
+    assert [int(p.amount) for p in vi_prices] == [150_000, 1_600_000, 2_500_000, 500_000], vi_prices
+
+    # 2. Detect foreign currencies (CNY, USD, JPY, KRW, EUR)
+    fx_prices = detect_prices("外套 299元, plan $25, ramen 1,200円, snack ₩25,000, bag €49")
+    assert [(p.currency, int(p.amount)) for p in fx_prices] == [
+        ("CNY", 299),
+        ("USD", 25),
+        ("JPY", 1200),
+        ("KRW", 25000),
+        ("EUR", 49),
+    ], fx_prices
+
+    # 3. False-positive protection
+    assert detect_prices("Watch 4k video in 150ms on 2026 at 7h30 x20 220%") == []
+
+    # 4. Smart conversion & MT preparation (isolated temp cache)
+    with tempfile.TemporaryDirectory() as tmp:
+        conv = CurrencyConverter(cache_path=Path(tmp) / "test_rates.json")
+        cny = conv.convert(150_000, "VND", "CNY")
+        assert cny is not None and 25.0 < cny < 60.0, cny
+
+        # Outgoing VND -> zh-CN (auto -> CNY, smart -> direct replace)
+        prep_out, restores_out = conv.prepare_for_mt("cái áo này giá 150k vnd", "auto", "zh-CN", "smart")
+        assert "CNY" in prep_out and "150k" not in prep_out and not restores_out, (prep_out, restores_out)
+
+        # Incoming CNY -> vi (auto -> VND, smart -> keep original + shield annotation)
+        prep_in, restores_in = conv.prepare_for_mt("这件外套 299元 包邮", "auto", "vi", "smart")
+        assert "299元" in prep_in and len(restores_in) == 1 and "SNAPCUR0X" in prep_in, (prep_in, restores_in)
+        restored_in = conv.restore_after_mt(f"Áo khoác 299 tệ {restores_in[0][0]} freeship", restores_in)
+        assert "đ)" in restored_in and "SNAPCUR" not in restored_in, restored_in
+
+        # AI hints block
+        hints = conv.build_ai_hints("phí ship 30k vnd", "CNY", "zh-CN", "smart")
+        assert "30k vnd" in hints and "CNY" in hints, hints
+    print("[PASS] Real-time bidirectional currency detection, conversion & MT/AI prep")
+
+
 if __name__ == "__main__":
     test_ai_parser_glossary_and_slang()
+    test_currency_converter()
     test_capture_and_black_detection()
     test_smart_line_merging()
     test_ocr_blocks_and_dark_mode()

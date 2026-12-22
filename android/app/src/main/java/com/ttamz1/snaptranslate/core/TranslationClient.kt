@@ -26,7 +26,9 @@ data class TranslationEngineConfig(
     val aiModel: String = "gemini-2.5-flash-lite",
     val aiBadge: String = "Gemini",
     val requiresKey: Boolean = true,
-    val glossaryText: String = ""
+    val glossaryText: String = "",
+    val currencyTarget: String = "auto",
+    val currencyMode: String = "smart"
 ) {
     fun hasAiReady(): Boolean {
         return if (requiresKey) aiApiKey.isNotBlank() else aiBaseUrl.isNotBlank()
@@ -60,7 +62,7 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
 
         val mode = resolveEffectiveMode(engineConfig)
         val glossary = parseGlossary(engineConfig.glossaryText)
-        val sig = "$mode|${engineConfig.aiProviderId}|${engineConfig.aiModel}|${engineConfig.style}|${glossary.hashCode()}"
+        val sig = "$mode|${engineConfig.aiProviderId}|${engineConfig.aiModel}|${engineConfig.style}|${engineConfig.currencyTarget}|${engineConfig.currencyMode}|${glossary.hashCode()}"
 
         // 1. Smart AI / DeepL path (1 round-trip auto-flip!)
         if (mode == "ai" || mode == "deepl") {
@@ -90,12 +92,12 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
             }
             if (localHint.isNotEmpty() && sameBaseLang(normEdgeDetected(localHint), targetLang)) {
                 val detLocal = normEdgeDetected(localHint)
-                val flipped = translateOnceFree(cleaned, secondaryLang, detLocal, sig, preferGoogle, glossary)
+                val flipped = translateOnceFree(cleaned, secondaryLang, detLocal, sig, preferGoogle, glossary, engineConfig)
                 return flipped.copy(detectedSource = detLocal, autoFlipped = true)
             }
         }
 
-        val first = translateOnceFree(cleaned, targetLang, sourceLang, sig, preferGoogle, glossary)
+        val first = translateOnceFree(cleaned, targetLang, sourceLang, sig, preferGoogle, glossary, engineConfig)
         if (
             smartAutoFlip &&
             sourceLang == "auto" &&
@@ -103,7 +105,7 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
             !sameBaseLang(targetLang, secondaryLang) &&
             sameBaseLang(first.detectedSource, targetLang)
         ) {
-            val flipped = translateOnceFree(cleaned, secondaryLang, first.detectedSource, sig, preferGoogle, glossary)
+            val flipped = translateOnceFree(cleaned, secondaryLang, first.detectedSource, sig, preferGoogle, glossary, engineConfig)
             return TranslationResult(
                 translatedText = flipped.translatedText,
                 detectedSource = first.detectedSource,
@@ -160,13 +162,18 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
         sourceLang: String,
         sig: String,
         preferGoogle: Boolean,
-        glossary: List<Pair<String, String>>
+        glossary: List<Pair<String, String>>,
+        cfg: TranslationEngineConfig = TranslationEngineConfig()
     ): TranslationResult {
         val key = "$sig|free|$sourceLang|$targetLang|$text"
         synchronized(cacheLock) { cache[key]?.let { return it } }
 
         val normalized = normalizeChatSlang(text)
-        val (shielded, restores) = applyGlossaryShield(normalized, glossary, targetLang)
+        val (currPrepped, currRestores) = CurrencyConverter.prepareForMt(
+            normalized, cfg.currencyTarget, targetLang, cfg.currencyMode
+        )
+        val (shielded, glossRestores) = applyGlossaryShield(currPrepped, glossary, targetLang)
+        val restores = glossRestores + currRestores
 
         var raw: TranslationResult? = null
         if (!preferGoogle) {
@@ -202,7 +209,12 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
             return translateDeepL(text, targetLang, sourceLang, smartAutoFlip, secondaryLang, cfg)
         }
 
-        val sysPrompt = buildAiSystemPrompt(targetLang, sourceLang, cfg.style, smartAutoFlip, secondaryLang, glossary, text)
+        val effTgt = if (smartAutoFlip && sourceLang == "auto" && secondaryLang.isNotBlank() && !sameBaseLang(targetLang, secondaryLang)) {
+            val lh = explicitScriptHintForEdge(text).ifEmpty { if (isLikelyVietnamese(text)) "vi" else "" }
+            if (lh.isNotEmpty() && sameBaseLang(normEdgeDetected(lh), targetLang)) secondaryLang else targetLang
+        } else targetLang
+        val currHints = CurrencyConverter.buildAiHints(text, cfg.currencyTarget, effTgt, cfg.currencyMode)
+        val sysPrompt = buildAiSystemPrompt(targetLang, sourceLang, cfg.style, smartAutoFlip, secondaryLang, glossary, text, currHints)
         val rawContent = if (cfg.aiProtocol == "gemini") {
             callGemini(cfg, sysPrompt, text)
         } else {
@@ -706,7 +718,8 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
             smartAutoFlip: Boolean,
             secondaryLang: String,
             glossary: List<Pair<String, String>>,
-            sampleText: String
+            sampleText: String,
+            currencyHints: String = ""
         ): String {
             val styleGuide = when (style) {
                 "formal" -> "Translate into clear, polished, professional $targetLang for business or articles."
@@ -724,6 +737,9 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
             val matched = glossary.filter { sampleText.contains(it.first, ignoreCase = true) }.take(12)
             if (matched.isNotEmpty()) {
                 lines.add("Glossary: " + matched.joinToString("; ") { "${it.first}=>${it.second}" })
+            }
+            if (currencyHints.isNotBlank()) {
+                lines.add(currencyHints)
             }
             lines.add("Output ONLY compact JSON: {\"src\":\"<iso>\",\"out\":\"<translation>\",\"flipped\":false}. No extra text.")
             return lines.joinToString("\n")

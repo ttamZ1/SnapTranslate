@@ -42,6 +42,7 @@
 ### Điểm nổi bật mới (Dịch chuẩn tự nhiên, không còn kiểu dịch máy cứng nhắc)
 - **Dịch AI thông minh (Chuẩn như người bản xứ):** Hỗ trợ 1-click chọn **Google Gemini (Miễn phí)**, **Groq AI (Miễn phí · siêu tốc)**, **DeepSeek**, **OpenRouter**, **ChatGPT**, **DeepL**, hoặc **AI chạy ngay trên máy (Ollama / LM Studio)**. Dịch nhiều tin nhắn chat cùng lúc theo ngữ cảnh hội thoại và cho phép chọn **4 văn phong** (*Tự nhiên / Chuẩn mực / Ngắn gọn / Sát nghĩa*).
 - **Miễn phí không cần mã vẫn dịch chuẩn mượt:** Mặc định dùng **Microsoft Neural + chuẩn hóa viết tắt đời thường + Từ điển riêng** để dịch tự nhiên hơn hẳn Google Dịch thô.
+- **Đổi đơn vị tiền tệ tự động theo tỷ giá thực (Không cần API key):** Gõ giá VNĐ kiểu đời thường (`150k vnd`, `1tr6`, `2 củ 5`) khi dịch sang Trung / Anh / Nhật / Hàn → tự đổi thẳng sang tiền tệ nước đó theo tỷ giá thời gian thực (`38.54元`, `$61.30`, `1.549円`). Ngược lại khi đọc giá nước ngoài (`299元`, `$25`, `1.200円`) về Tiếng Việt → giữ nguyên giá gốc và tự chú thích thêm `(~1,16 triệu đ)`, `(~653k đ)`. Hỗ trợ chế độ *Tự động theo ngôn ngữ*, cố định 15 loại tiền tệ (`CNY`, `USD`, `JPY`, `KRW`, `EUR`...) hoặc *Tắt*.
 - **30+ ngôn ngữ & Giao diện tối giản cho mọi người:** Lần đầu mở chỉ cần chọn ngôn ngữ chính, bấm `Tiếp theo` hoặc `Bỏ qua` là dùng được ngay.
 
 ### Phím tắt mặc định

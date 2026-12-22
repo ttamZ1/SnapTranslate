@@ -115,6 +115,7 @@ def _build_single_system_prompt(
     smart_auto_flip: bool,
     secondary_lang: str,
     glossary_block: str,
+    currency_block: str = "",
 ) -> str:
     target_name = _lang_name_for_prompt(target_lang)
     guide = _STYLE_GUIDES.get(style, _STYLE_GUIDES["natural"]).format(target_name=target_name)
@@ -137,6 +138,8 @@ def _build_single_system_prompt(
         )
     if glossary_block:
         parts.append(glossary_block)
+    if currency_block:
+        parts.append(currency_block)
     parts.append(
         'Output ONLY a compact JSON object with keys: '
         '{"src": "<detected ISO code like en, vi, zh-CN, ja>", "out": "<translated text>", "flipped": false}. '
@@ -151,6 +154,7 @@ def _build_batch_system_prompt(
     style: str,
     glossary_block: str,
     is_chat: bool,
+    currency_block: str = "",
 ) -> str:
     target_name = _lang_name_for_prompt(target_lang)
     guide = _STYLE_GUIDES.get(style, _STYLE_GUIDES["natural"]).format(target_name=target_name)
@@ -167,6 +171,8 @@ def _build_batch_system_prompt(
         parts.append(f"Source language: {_lang_name_for_prompt(source_lang)}.")
     if glossary_block:
         parts.append(glossary_block)
+    if currency_block:
+        parts.append(currency_block)
     parts.append(
         'Input is a JSON array of items [{"id": 0, "text": "..."}]. '
         'Output ONLY a compact JSON object: {"src": "<main detected ISO code>", "items": ["<trans 0>", "<trans 1>", ...]}. '
@@ -207,6 +213,7 @@ class AiTranslationClient:
         smart_auto_flip: bool,
         secondary_lang: str,
         glossary_entries: Sequence[tuple[str, str]],
+        currency_block: str = "",
     ) -> AiTranslationOutput:
         protocol, base_url, api_key, model, badge = self._resolve_endpoint(cfg)
         if protocol == "deepl":
@@ -222,6 +229,7 @@ class AiTranslationClient:
             smart_auto_flip=smart_auto_flip,
             secondary_lang=secondary_lang,
             glossary_block=glossary_block,
+            currency_block=currency_block,
         )
         raw = self._call_llm(protocol, base_url, api_key, model, sys_prompt, text, expect_json=True)
         parsed = _extract_json_object(raw)
@@ -258,6 +266,7 @@ class AiTranslationClient:
         source_lang: str,
         glossary_entries: Sequence[tuple[str, str]],
         is_chat: bool = False,
+        currency_block: str = "",
     ) -> tuple[list[str], str, str]:
         """Translate multiple messages with shared conversation context in 1 single call."""
         protocol, base_url, api_key, model, badge = self._resolve_endpoint(cfg)
@@ -274,6 +283,7 @@ class AiTranslationClient:
             style=cfg.translation_style,
             glossary_block=glossary_block,
             is_chat=is_chat,
+            currency_block=currency_block,
         )
         payload = []
         for idx, (sender, txt) in enumerate(items):

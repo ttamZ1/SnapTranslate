@@ -15,6 +15,7 @@ import httpx
 from app.ai_translator import AiTranslationClient
 from app.chat_parser import ChatMessage
 from app.config import AppConfig
+from app.currency import CurrencyConverter
 from app.glossary import (
     apply_glossary_shield,
     glossary_fingerprint,
@@ -125,6 +126,11 @@ class TranslatorService:
             follow_redirects=True,
         )
         self._ai = AiTranslationClient(self._client)
+        self._currency = CurrencyConverter(http_client=self._client)
+
+    @property
+    def currency(self) -> CurrencyConverter:
+        return self._currency
 
     def set_config(self, config: AppConfig) -> None:
         self._config = config
@@ -172,9 +178,10 @@ class TranslatorService:
         cfg = self._config
         mode = self._effective_mode()
         g_fp = self._glossary_fp if cfg.use_glossary else "nogloss"
+        c_sig = f"{cfg.currency_target}:{cfg.currency_mode}"
         if mode in ("ai", "deepl"):
-            return f"{mode}:{cfg.ai_provider}:{cfg.ai_model}:{cfg.translation_style}:{g_fp}"
-        return f"{mode}:{g_fp}"
+            return f"{mode}:{cfg.ai_provider}:{cfg.ai_model}:{cfg.translation_style}:{g_fp}:{c_sig}"
+        return f"{mode}:{g_fp}:{c_sig}"
 
     def active_engine_summary(self) -> tuple[str, bool]:
         """Return (short_label, is_ai_or_pro) for UI status pills."""
@@ -191,7 +198,9 @@ class TranslatorService:
         return "Microsoft", False
 
     def warmup_background(self) -> None:
-        """Pre-establish HTTPS keep-alive connection in background for snappy first translation."""
+        """Pre-establish HTTPS keep-alive connection & refresh live FX rates in background."""
+        self._currency.refresh_async()
+
         def _warm() -> None:
             try:
                 self._client.post(
@@ -293,6 +302,12 @@ class TranslatorService:
         if mode in ("ai", "deepl") and len(uncached_clean) >= 2 and sum(len(s) for s in uncached_clean) <= 3500:
             try:
                 ai_items = list(zip(uncached_senders, uncached_clean))
+                curr_block = self._currency.build_ai_hints(
+                    "\n".join(uncached_clean),
+                    self._config.currency_target,
+                    target_lang,
+                    self._config.currency_mode,
+                )
                 tr_texts, detected, prov = self._ai.translate_batch(
                     cfg=self._config,
                     items=ai_items,
@@ -300,6 +315,7 @@ class TranslatorService:
                     source_lang=source_lang,
                     glossary_entries=self._glossary,
                     is_chat=is_chat,
+                    currency_block=curr_block,
                 )
                 if len(tr_texts) == len(uncached_clean):
                     batch_ok = True
@@ -422,6 +438,18 @@ class TranslatorService:
             if cached is not None:
                 return cached
             try:
+                # Predict effective output language for accurate real-time currency hints even on auto-flip
+                eff_tgt = target_lang
+                if smart_auto_flip and source_lang == "auto" and secondary_lang and not _same_lang(target_lang, secondary_lang):
+                    lh = _explicit_script_hint_for_edge(cleaned) or ("vi" if is_likely_vietnamese(cleaned) else "")
+                    if lh and _same_lang(_norm_edge_detected(lh), target_lang):
+                        eff_tgt = secondary_lang
+                curr_block = self._currency.build_ai_hints(
+                    cleaned,
+                    self._config.currency_target,
+                    eff_tgt,
+                    self._config.currency_mode,
+                )
                 ai_out = self._ai.translate_single(
                     cfg=self._config,
                     text=cleaned,
@@ -430,6 +458,7 @@ class TranslatorService:
                     smart_auto_flip=smart_auto_flip,
                     secondary_lang=secondary_lang,
                     glossary_entries=self._glossary,
+                    currency_block=curr_block,
                 )
                 res = TranslationResult(
                     translated_text=ai_out.translated_text,
@@ -572,9 +601,16 @@ class TranslatorService:
 
     def _prep_for_mt(self, text: str, target_lang: str) -> tuple[str, list[tuple[str, str]]]:
         norm = normalize_for_translation(text)
+        curr_text, curr_restores = self._currency.prepare_for_mt(
+            norm,
+            self._config.currency_target,
+            target_lang,
+            self._config.currency_mode,
+        )
         if not self._config.use_glossary or not self._glossary:
-            return norm, []
-        return apply_glossary_shield(norm, self._glossary, target_lang)
+            return curr_text, curr_restores
+        gloss_text, gloss_restores = apply_glossary_shield(curr_text, self._glossary, target_lang)
+        return gloss_text, list(gloss_restores) + list(curr_restores)
 
     def _prep_list_for_mt(
         self, texts: Sequence[str], target_lang: str

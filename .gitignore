@@ -6,6 +6,7 @@ __pycache__/
 .pytest_cache/
 config.json
 glossary.json
+rates_cache.json
 history.db
 locale_cache/
 *.log

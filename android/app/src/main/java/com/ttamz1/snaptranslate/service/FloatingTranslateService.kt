@@ -32,6 +32,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.ttamz1.snaptranslate.R
+import com.ttamz1.snaptranslate.core.CurrencyConverter
 import com.ttamz1.snaptranslate.core.OcrProcessor
 import com.ttamz1.snaptranslate.core.ScreenRegionCapturer
 import com.ttamz1.snaptranslate.core.TranslationClient
@@ -81,6 +82,7 @@ class FloatingTranslateService : Service() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         prefs = AppPrefs(this)
+        CurrencyConverter.refreshAsyncIfStale()
         tts = TextToSpeech(this) { /* ready */ }
     }
 

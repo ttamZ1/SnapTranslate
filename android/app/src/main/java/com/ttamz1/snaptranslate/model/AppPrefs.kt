@@ -65,6 +65,14 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("glossary_text", DEFAULT_GLOSSARY_TEXT) ?: DEFAULT_GLOSSARY_TEXT
         set(value) = prefs.edit().putString("glossary_text", value).apply()
 
+    var currencyTarget: String
+        get() = prefs.getString("currency_target", "auto") ?: "auto"
+        set(value) = prefs.edit().putString("currency_target", value).apply()
+
+    var currencyMode: String
+        get() = prefs.getString("currency_mode", "smart") ?: "smart"
+        set(value) = prefs.edit().putString("currency_mode", value).apply()
+
     var ocrScript: String
         get() = prefs.getString("ocr_script", "auto") ?: "auto"
         set(value) = prefs.edit().putString("ocr_script", value).apply()
@@ -93,7 +101,9 @@ class AppPrefs(context: Context) {
             aiModel = aiModel.trim().ifBlank { spec.defaultModel },
             aiBadge = if (translationEngine == "deepl") "DeepL" else spec.shortBadge,
             requiresKey = spec.requiresKey,
-            glossaryText = glossaryText
+            glossaryText = glossaryText,
+            currencyTarget = currencyTarget,
+            currencyMode = currencyMode
         )
     }
 
@@ -198,6 +208,20 @@ class AppPrefs(context: Context) {
 
         val ENGINE_IDS = listOf("auto", "ai", "microsoft", "google", "deepl")
         val STYLE_IDS = listOf("natural", "formal", "concise", "literal")
+        val CURRENCY_MODE_IDS = listOf("smart", "replace", "annotate")
+        val CURRENCY_OPTIONS = listOf(
+            "auto" to "Tự động theo ngôn ngữ / Auto",
+            "off" to "Tắt đổi tiền / Off",
+            "CNY" to "CNY — Nhân dân tệ (¥)",
+            "USD" to "USD — US Dollar ($)",
+            "VND" to "VND — Việt Nam Đồng (đ)",
+            "JPY" to "JPY — Yên Nhật (¥)",
+            "KRW" to "KRW — Won Hàn (₩)",
+            "EUR" to "EUR — Euro (€)",
+            "GBP" to "GBP — Bảng Anh (£)",
+            "THB" to "THB — Baht Thái (฿)",
+            "TWD" to "TWD — Đài tệ (NT$)"
+        )
 
         val AI_PROVIDERS = listOf(
             AiProviderSpec(

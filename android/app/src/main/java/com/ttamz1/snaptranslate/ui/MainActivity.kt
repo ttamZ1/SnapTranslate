@@ -24,6 +24,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.ttamz1.snaptranslate.R
+import com.ttamz1.snaptranslate.core.CurrencyConverter
 import com.ttamz1.snaptranslate.core.TranslationClient
 import com.ttamz1.snaptranslate.core.TranslationEngineConfig
 import com.ttamz1.snaptranslate.databinding.ActivityMainBinding
@@ -69,6 +70,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         prefs = AppPrefs(this)
+        CurrencyConverter.refreshAsyncIfStale()
 
         requestNotificationPermissionIfNeeded()
         setupControls()
@@ -233,6 +235,24 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
+        binding.spinnerCurrency.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (!updatingSpinners && pos in AppPrefs.CURRENCY_OPTIONS.indices) {
+                    prefs.currencyTarget = AppPrefs.CURRENCY_OPTIONS[pos].first
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        binding.spinnerCurrencyMode.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (!updatingSpinners && pos in AppPrefs.CURRENCY_MODE_IDS.indices) {
+                    prefs.currencyMode = AppPrefs.CURRENCY_MODE_IDS[pos]
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
         binding.spinnerOcrScript.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item, AppPrefs.OCR_SCRIPTS.map { it.second }
         )
@@ -364,7 +384,9 @@ class MainActivity : AppCompatActivity() {
             aiModel = binding.etAiModel.text.toString().trim().ifBlank { spec.defaultModel },
             aiBadge = spec.shortBadge,
             requiresKey = spec.requiresKey,
-            glossaryText = binding.etGlossary.text.toString()
+            glossaryText = binding.etGlossary.text.toString(),
+            currencyTarget = prefs.currencyTarget,
+            currencyMode = prefs.currencyMode
         )
     }
 
@@ -409,6 +431,8 @@ class MainActivity : AppCompatActivity() {
         binding.tvLblSecondaryLang.text = ui.lblSecondaryLang
         binding.tvLblEngine.text = ui.lblEngine
         binding.tvLblStyle.text = ui.lblStyle
+        binding.tvLblCurrency.text = ui.lblCurrency
+        binding.tvLblCurrencyMode.text = ui.lblCurrencyMode
         binding.tvLblOcrScript.text = ui.lblOcrScript
         binding.switchInPlace.text = ui.swInPlace
         updateDynamicPairLabel()
@@ -427,6 +451,27 @@ class MainActivity : AppCompatActivity() {
         )
         binding.spinnerStyle.setSelection(
             AppPrefs.STYLE_IDS.indexOf(prefs.translationStyle).coerceAtLeast(0)
+        )
+
+        val currencyLabels = AppPrefs.CURRENCY_OPTIONS.map { (code, label) ->
+            when (code) {
+                "auto" -> ui.currencyAutoLabel
+                "off" -> ui.currencyOffLabel
+                else -> label
+            }
+        }
+        binding.spinnerCurrency.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, currencyLabels
+        )
+        binding.spinnerCurrency.setSelection(
+            AppPrefs.CURRENCY_OPTIONS.indexOfFirst { it.first == prefs.currencyTarget }.coerceAtLeast(0)
+        )
+
+        binding.spinnerCurrencyMode.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, ui.currencyModeLabels
+        )
+        binding.spinnerCurrencyMode.setSelection(
+            AppPrefs.CURRENCY_MODE_IDS.indexOf(prefs.currencyMode).coerceAtLeast(0)
         )
 
         val providerNames = AppPrefs.AI_PROVIDERS.map { if (isVi) it.nameVi else it.nameEn }

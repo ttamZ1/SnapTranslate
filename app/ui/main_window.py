@@ -36,9 +36,11 @@ from app.autostart import is_autostart_enabled, set_autostart
 from app.config import (
     AI_PROVIDERS_CATALOG,
     AppConfig,
+    CURRENCIES_CATALOG,
     SOURCE_LANGUAGES,
     TARGET_LANGUAGES,
     ai_provider_label,
+    currency_option_label,
     get_ai_provider,
     language_short_name,
 )
@@ -391,6 +393,28 @@ class MainWindow(QMainWindow):
         self._select_data(self._style_combo, self._config.translation_style)
         self._style_combo.currentIndexChanged.connect(self._on_instant_setting_changed)
         mc.addRow(self._lbl_tr_style, self._style_combo)
+
+        self._lbl_currency = QLabel()
+        self._currency_combo = QComboBox()
+        self._currency_combo.addItem("", "auto")
+        self._currency_combo.addItem("", "off")
+        for cur in CURRENCIES_CATALOG:
+            self._currency_combo.addItem(cur["name_vi"], cur["code"])
+        self._select_data(self._currency_combo, self._config.currency_target)
+        self._currency_combo.currentIndexChanged.connect(self._on_instant_setting_changed)
+        mc.addRow(self._lbl_currency, self._currency_combo)
+
+        self._lbl_curr_mode = QLabel()
+        self._curr_mode_combo = QComboBox()
+        for val in ("smart", "replace", "annotate"):
+            self._curr_mode_combo.addItem("", val)
+        self._select_data(self._curr_mode_combo, self._config.currency_mode)
+        self._curr_mode_combo.currentIndexChanged.connect(self._on_instant_setting_changed)
+        mc.addRow(self._lbl_curr_mode, self._curr_mode_combo)
+
+        self._lbl_fx_summary = QLabel()
+        self._lbl_fx_summary.setStyleSheet("font-size: 11px; color: #7DD3FC;")
+        mc.addRow("", self._lbl_fx_summary)
         ai_lay.addWidget(mode_card)
 
         # AI Setup card
@@ -991,6 +1015,17 @@ class MainWindow(QMainWindow):
         self._style_combo.setItemText(2, t(lang, "style_concise"))
         self._style_combo.setItemText(3, t(lang, "style_literal"))
 
+        self._lbl_currency.setText(t(lang, "lbl_currency"))
+        self._currency_combo.setItemText(0, t(lang, "curr_auto"))
+        self._currency_combo.setItemText(1, t(lang, "curr_off"))
+        for idx, cur in enumerate(CURRENCIES_CATALOG):
+            self._currency_combo.setItemText(idx + 2, currency_option_label(cur["code"], lang))
+        self._lbl_curr_mode.setText(t(lang, "lbl_curr_mode"))
+        self._curr_mode_combo.setItemText(0, t(lang, "curr_mode_smart"))
+        self._curr_mode_combo.setItemText(1, t(lang, "curr_mode_replace"))
+        self._curr_mode_combo.setItemText(2, t(lang, "curr_mode_annotate"))
+        self._lbl_fx_summary.setText(self._translator.currency.summary_rate_line(lang))
+
         self._lbl_ai_title.setText(t(lang, "ai_card_title"))
         self._lbl_ai_provider.setText(t(lang, "lbl_ai_provider"))
         for idx, p in enumerate(AI_PROVIDERS_CATALOG):
@@ -1101,6 +1136,8 @@ class MainWindow(QMainWindow):
         self._config.secondary_lang = str(self._sec_combo.currentData())
         self._config.translation_engine = str(self._tr_engine_combo.currentData())
         self._config.translation_style = str(self._style_combo.currentData())
+        self._config.currency_target = str(self._currency_combo.currentData())
+        self._config.currency_mode = str(self._curr_mode_combo.currentData())
         self._config.replace_target_lang = str(self._rep_combo.currentData())
         self._config.live_in_place = self._cb_live_ar.isChecked()
         self._config.smart_auto_flip = self._cb_flip.isChecked()

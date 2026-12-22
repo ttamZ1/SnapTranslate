@@ -1,0 +1,17 @@
+[
+  {"code": "CNY", "symbol": "¥", "name_vi": "CNY — Nhân dân tệ (Trung Quốc)", "name_en": "CNY — Chinese Yuan (¥)"},
+  {"code": "USD", "symbol": "$", "name_vi": "USD — Đô la Mỹ ($)", "name_en": "USD — US Dollar ($)"},
+  {"code": "VND", "symbol": "đ", "name_vi": "VND — Việt Nam Đồng (đ)", "name_en": "VND — Vietnamese Dong (₫)"},
+  {"code": "JPY", "symbol": "¥", "name_vi": "JPY — Yên Nhật (¥)", "name_en": "JPY — Japanese Yen (¥)"},
+  {"code": "KRW", "symbol": "₩", "name_vi": "KRW — Won Hàn Quốc (₩)", "name_en": "KRW — Korean Won (₩)"},
+  {"code": "EUR", "symbol": "€", "name_vi": "EUR — Euro (€)", "name_en": "EUR — Euro (€)"},
+  {"code": "GBP", "symbol": "£", "name_vi": "GBP — Bảng Anh (£)", "name_en": "GBP — British Pound (£)"},
+  {"code": "THB", "symbol": "฿", "name_vi": "THB — Baht Thái (฿)", "name_en": "THB — Thai Baht (฿)"},
+  {"code": "TWD", "symbol": "NT$", "name_vi": "TWD — Đài tệ (NT$)", "name_en": "TWD — Taiwan Dollar (NT$)"},
+  {"code": "SGD", "symbol": "S$", "name_vi": "SGD — Đô Singapore (S$)", "name_en": "SGD — Singapore Dollar (S$)"},
+  {"code": "AUD", "symbol": "A$", "name_vi": "AUD — Đô Úc (A$)", "name_en": "AUD — Australian Dollar (A$)"},
+  {"code": "RUB", "symbol": "₽", "name_vi": "RUB — Rúp Nga (₽)", "name_en": "RUB — Russian Ruble (₽)"},
+  {"code": "IDR", "symbol": "Rp", "name_vi": "IDR — Rupiah Indonesia (Rp)", "name_en": "IDR — Indonesian Rupiah (Rp)"},
+  {"code": "MYR", "symbol": "RM", "name_vi": "MYR — Ringgit Malaysia (RM)", "name_en": "MYR — Malaysian Ringgit (RM)"},
+  {"code": "PHP", "symbol": "₱", "name_vi": "PHP — Peso Philippines (₱)", "name_en": "PHP — Philippine Peso (₱)"}
+]

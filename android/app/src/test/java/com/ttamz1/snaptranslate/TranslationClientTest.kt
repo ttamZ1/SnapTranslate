@@ -1,5 +1,6 @@
 package com.ttamz1.snaptranslate
 
+import com.ttamz1.snaptranslate.core.CurrencyConverter
 import com.ttamz1.snaptranslate.core.TranslationClient
 import com.ttamz1.snaptranslate.model.UiStrings
 import org.junit.Assert.assertEquals
@@ -98,5 +99,28 @@ class TranslationClientTest {
         assertTrue(UiStrings.of("zh-CN").btnStartBubble.contains("悬浮"))
         assertTrue(UiStrings.of("ja").btnStartBubble.contains("翻訳"))
         assertTrue(UiStrings.of("ko").btnStartBubble.contains("버블"))
+    }
+
+    @Test
+    fun currencyDetectionConversionAndMtPrep() {
+        val vi = CurrencyConverter.detectPrices("áo 150k vnd, xịn 1tr6, tổng 500.000đ")
+        assertEquals(listOf("VND", "VND", "VND"), vi.map { it.currency })
+        assertEquals(listOf(150_000L, 1_600_000L, 500_000L), vi.map { it.amount.toLong() })
+
+        val fx = CurrencyConverter.detectPrices("外套 299元, plan $25, ramen 1,200円")
+        assertEquals(listOf("CNY", "USD", "JPY"), fx.map { it.currency })
+
+        assertTrue(CurrencyConverter.detectPrices("Watch 4k video in 150ms on 2026").isEmpty())
+
+        val cny = CurrencyConverter.convert(150_000.0, "VND", "CNY")
+        assertNotNull(cny)
+        assertTrue(cny!! in 25.0..60.0)
+
+        val (outMt, outRestores) = CurrencyConverter.prepareForMt("giá 150k vnd", "auto", "zh-CN", "smart")
+        assertTrue(outMt.contains("CNY") && !outMt.contains("150k") && outRestores.isEmpty())
+
+        val (inMt, inRestores) = CurrencyConverter.prepareForMt("外套 299元 包邮", "auto", "vi", "smart")
+        assertTrue(inMt.contains("299元") && inMt.contains("SNAPCUR0X") && inRestores.size == 1)
+        assertTrue(inRestores[0].second.contains("đ)"))
     }
 }
