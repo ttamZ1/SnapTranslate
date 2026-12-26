@@ -36,7 +36,17 @@ from app.ui.snip_overlay import SnipOverlay
 
 
 def build_tray_icon() -> QIcon:
-    """Render a crisp vector icon for the Windows System Tray."""
+    """Load the official SnapTranslate app icon (with clean vector fallback)."""
+    from pathlib import Path
+    from app.config import APP_DIR
+
+    for name in ("snaptranslate.ico", "snaptranslate.png"):
+        icon_path = Path(APP_DIR) / "app" / "data" / name
+        if icon_path.exists():
+            ic = QIcon(str(icon_path))
+            if not ic.isNull():
+                return ic
+
     pix = QPixmap(64, 64)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
@@ -47,7 +57,7 @@ def build_tray_icon() -> QIcon:
     p.drawRoundedRect(4, 4, 56, 56, 14, 14)
 
     p.setPen(QColor(255, 255, 255))
-    font = QFont("Segoe UI", 26, QFont.Weight.Bold)
+    font = QFont("Microsoft YaHei UI", 26, QFont.Weight.Bold)
     p.setFont(font)
     p.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, "文")
     p.end()
