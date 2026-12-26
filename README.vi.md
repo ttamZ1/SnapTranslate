@@ -49,7 +49,9 @@
 - **`Alt + X`** — Khoanh vùng dịch nhanh (Thẻ nổi gọn đẹp, hỗ trợ đa màn hình)
 - **`Alt + T`** — **Dịch & tự thay thế trực tiếp trong ô chat** (Zalo, Messenger, Telegram, Discord, Gmail...): Gõ tiếng Việt như bình thường rồi bấm **`Alt + T`** → tự đổi mượt sang tiếng Anh/Trung/Nhật ngay tại ô nhập trong ~150ms, nhấn Enter gửi luôn!
 - **`Alt + Z`** — Dịch đè trực tiếp tại chỗ (In-Place AR Overlay với màu nền & độ tương phản WCAG tự động)
-- **`Alt + W`** — Khung dịch trực tiếp (**Live Dịch đè AR** không nhấp nháy, xuyên chuột/cuộn nhờ tách lớp `WDA_EXCLUDEFROMCAPTURE` cho chính lớp phủ của app; bấm tắt nút `Dịch đè` bất cứ lúc nào để chuyển sang bảng dịch cuộn ghép cạnh)
+- **`Alt + W`** — **Dịch đè thông minh chỗ tô đen & Khung dịch trực tiếp:**
+  - **Khi đang tô đen chữ:** Trên trang web / tin nhắn đọc / PDF → tự **hiện bản dịch đè lên đúng vị trí đoạn tô đen** (~120ms, không cần OCR); trong ô chat / Word / ô nhập liệu → **dịch & thay thế trực tiếp** đúng đoạn đang tô đen.
+  - **Khi không tô đen gì:** Mở **Khung dịch trực tiếp (Live Dịch đè AR)** không nhấp nháy, xuyên chuột/cuộn (có thể tắt nút `Dịch đè` để chuyển sang bảng dịch cuộn ghép cạnh).
 - **`Alt + C`** — OCR Copy nhanh vào clipboard
 - **`Space`** *(khi đang khoanh)* — Đóng băng / mở băng khung hình tức thì trong RAM
 

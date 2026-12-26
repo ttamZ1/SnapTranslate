@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeyEvent, QMouseEvent, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QKeyEvent, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QWidget
 
 from app.i18n import t
@@ -46,6 +46,8 @@ class InPlaceOverlay(QWidget):
         self._all_translated = ""
         self._toolbar_h = 34
         self._pad = 8
+        self._toolbar_below = False
+        self._block_layouts: list[tuple[RenderedBlock, QRectF, QFont]] = []
 
         # Compact floating control bar above the overlaid region
         self._bar = QWidget(self)
@@ -84,6 +86,48 @@ class InPlaceOverlay(QWidget):
         self._close_btn.setToolTip(t(lang, "close_tip"))
         self._bar.adjustSize()
 
+    def _compute_layouts(
+        self, global_rect: QRect, blocks: list[RenderedBlock], max_screen_w: int, max_screen_h: int
+    ) -> tuple[int, int, list[tuple[RenderedBlock, QRectF, QFont]]]:
+        """Pre-compute pill rects & fonts so wrapped Vietnamese text never clips."""
+        layouts: list[tuple[RenderedBlock, QRectF, QFont]] = []
+        single_block = len(blocks) == 1
+        max_w = max(240, min(max_screen_w - 24, max(global_rect.width() + 20, 520 if single_block else global_rect.width() + 20)))
+
+        req_w = max(230, global_rect.width() + self._pad * 2)
+        req_content_h = max(28, global_rect.height())
+
+        for blk in blocks:
+            bx = float(self._pad) + blk.rel_x - 4.0
+            by_rel = blk.rel_y - 3.0
+            base_bw = max(56.0, blk.rel_w + 12.0)
+            bh = max(24.0, blk.rel_h + 8.0)
+
+            if single_block:
+                # Let a single short highlighted word/phrase widen smoothly so it doesn't wrap into a thin column
+                probe_font = QFont("Segoe UI", max(10, min(14, int(bh * 0.54))), QFont.Weight.DemiBold)
+                probe_fm = QFontMetrics(probe_font)
+                one_line_w = float(probe_fm.horizontalAdvance(blk.translated) + 22)
+                bw = min(float(max_w - self._pad * 2), max(base_bw, min(one_line_w, 520.0)))
+            else:
+                bw = min(float(max_w - self._pad * 2), base_bw)
+
+            font = self._fit_font(blk.translated, bw, bh)
+            fm = QFontMetrics(font)
+            needed = fm.boundingRect(
+                QRect(0, 0, max(40, int(bw - 12)), 2400),
+                Qt.TextFlag.TextWordWrap,
+                blk.translated,
+            )
+            draw_w = min(float(max_w - self._pad * 2), max(bw, float(needed.width() + 18)))
+            draw_h = min(float(max_screen_h - self._toolbar_h - 40), max(bh, float(needed.height() + 12)))
+
+            layouts.append((blk, QRectF(max(2.0, bx), by_rel, draw_w, draw_h), font))
+            req_w = max(req_w, int(max(2.0, bx) + draw_w + self._pad + 4))
+            req_content_h = max(req_content_h, int(max(0.0, by_rel) + draw_h + 6))
+
+        return req_w, req_content_h, layouts
+
     def show_blocks(
         self,
         global_rect: QRect,
@@ -93,14 +137,29 @@ class InPlaceOverlay(QWidget):
         self._blocks = blocks
         self._all_translated = full_translated
 
-        w = max(230, global_rect.width() + self._pad * 2)
-        h = global_rect.height() + self._toolbar_h + self._pad * 2
+        screen = QGuiApplication.screenAt(global_rect.center()) or QGuiApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen else QRect(0, 0, 1920, 1080)
+
+        w, content_h, layouts = self._compute_layouts(global_rect, blocks, avail.width(), avail.height())
+        self._block_layouts = layouts
+
+        h = content_h + self._toolbar_h + self._pad * 2
         x = global_rect.left() - self._pad
-        y = max(4, global_rect.top() - self._toolbar_h - self._pad)
+        if global_rect.top() - self._toolbar_h - self._pad >= avail.top() + 4:
+            self._toolbar_below = False
+            y = global_rect.top() - self._toolbar_h - self._pad
+        else:
+            self._toolbar_below = True
+            y = max(avail.top() + 4, global_rect.top() - self._pad)
+
+        x = max(avail.left() + 4, min(x, avail.right() - w - 4))
+        y = max(avail.top() + 4, min(y, avail.bottom() - h - 4))
 
         self.setGeometry(x, y, w, h)
         self._bar.adjustSize()
-        self._bar.move(max(0, w - self._bar.width() - self._pad), 0)
+        bar_x = max(2, w - self._bar.width() - self._pad)
+        bar_y = (content_h + self._pad + 2) if self._toolbar_below else 0
+        self._bar.move(bar_x, bar_y)
 
         self.setWindowOpacity(0.0)
         self.show()
@@ -162,38 +221,21 @@ class InPlaceOverlay(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
-        ox = float(self._pad)
-        oy = float(self._toolbar_h + self._pad)
+        oy = float(self._pad) if self._toolbar_below else float(self._toolbar_h + self._pad)
 
-        for blk in self._blocks:
-            bx = ox + blk.rel_x - 4.0
-            by = oy + blk.rel_y - 3.0
-            bw = max(48.0, blk.rel_w + 10.0)
-            bh = max(22.0, blk.rel_h + 8.0)
-
-            font = self._fit_font(blk.translated, bw, bh)
-            painter.setFont(font)
-            fm = QFontMetrics(font)
-            needed = fm.boundingRect(
-                QRect(0, 0, int(bw - 10), 2000),
-                Qt.TextFlag.TextWordWrap,
-                blk.translated,
-            )
-            # Expand height gently if Vietnamese translation wraps slightly taller than source
-            draw_h = max(bh, float(needed.height() + 10))
-            draw_w = max(bw, float(min(self.width() - bx - 4, needed.width() + 16)))
-
-            rect = QRectF(bx, by, draw_w, draw_h)
+        for blk, base_rect, font in self._block_layouts:
+            rect = QRectF(base_rect.left(), oy + base_rect.top(), base_rect.width(), base_rect.height())
             r, g, b = blk.bg_rgb
             fr, fg, fb = blk.fg_rgb
 
-            painter.setBrush(QColor(r, g, b, 242))
-            painter.setPen(QPen(QColor(56, 189, 248, 120), 1.0))
+            painter.setBrush(QColor(r, g, b, 246))
+            painter.setPen(QPen(QColor(56, 189, 248, 130), 1.1))
             painter.drawRoundedRect(rect, 6.0, 6.0)
 
+            painter.setFont(font)
             painter.setPen(QColor(fr, fg, fb))
             painter.drawText(
-                rect.adjusted(6.0, 3.0, -6.0, -3.0),
+                rect.adjusted(7.0, 3.0, -7.0, -3.0),
                 Qt.AlignmentFlag.AlignLeft
                 | Qt.AlignmentFlag.AlignVCenter
                 | Qt.TextFlag.TextWordWrap,

@@ -152,6 +152,28 @@ def set_clipboard_text(text: str) -> bool:
 _SENTINEL = "__SNAPTRANSLATE_CLIP_PROBE_9F2A__"
 
 
+def grab_selected_text_only(restore_immediately: bool = True) -> tuple[str, str | None]:
+    """Read ONLY currently highlighted text (tô đen) via Ctrl+C — never sends Ctrl+A.
+
+    Returns (selected_text, original_clipboard_backup).
+    """
+    orig_clip = get_clipboard_text()
+    wait_modifiers_released()
+
+    set_clipboard_text(_SENTINEL)
+    send_ctrl_key(VK_C)
+    time.sleep(0.075)
+    copied = get_clipboard_text()
+    if copied and copied != _SENTINEL:
+        if restore_immediately and orig_clip is not None:
+            set_clipboard_text(orig_clip)
+        return copied, orig_clip
+
+    if orig_clip is not None:
+        set_clipboard_text(orig_clip)
+    return "", orig_clip
+
+
 def grab_focused_text() -> tuple[str, str | None, bool]:
     """Read selected text (or entire input box if nothing selected) from the active app.
 

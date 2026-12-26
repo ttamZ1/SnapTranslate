@@ -231,6 +231,14 @@ def test_hotkeys_and_ui_smoke() -> None:
             [RenderedBlock(10, 10, 200, 40, "Xin chào thế giới", "Hello world", (15, 23, 42), (248, 250, 252))],
             "Xin chào thế giới",
         )
+        assert len(inplace._block_layouts) == 1
+        # Verify top-edge highlight automatically flips mini-toolbar below so nothing clips
+        inplace.show_blocks(
+            QRect(100, 8, 90, 22),
+            [RenderedBlock(0, 0, 90, 22, "Bản dịch tiếng Việt dài hơn nhiều so với chữ gốc", "Short", (255, 255, 255), (15, 23, 42))],
+            "Bản dịch tiếng Việt dài hơn nhiều so với chữ gốc",
+        )
+        assert inplace._toolbar_below is True and inplace.width() >= 230
         inplace.hide()
         from app.ui.live_frame import LiveOverlayPill, LiveTranslateFrame
         live = LiveTranslateFrame(cfg, ocr, translator)
@@ -413,9 +421,74 @@ def test_currency_converter() -> None:
     print("[PASS] Real-time bidirectional currency detection, conversion & MT/AI prep")
 
 
+def test_selection_probe_logic() -> None:
+    from app.selection_probe import (
+        _clean_uia_text,
+        _resolve_editability,
+        sample_surround_colors,
+        union_phys_rects,
+    )
+
+    # 1. Read-only webpage (Chrome Document, ValueIsReadOnly=True, IsTextEditAvail=False)
+    assert _resolve_editability(
+        control_type=50030,
+        is_value_avail=True,
+        value_is_readonly=True,
+        is_text_edit_avail=False,
+        range_is_readonly=None,
+        has_caret=False,
+        focus_class="Chrome_RenderWidgetHostHWND",
+        uia_class="",
+    ) is False
+
+    # 2. Editable chat box / contenteditable / Google Docs (Document with IsTextEditAvail=True)
+    assert _resolve_editability(
+        control_type=50030,
+        is_value_avail=True,
+        value_is_readonly=False,
+        is_text_edit_avail=True,
+        range_is_readonly=None,
+        has_caret=False,
+        focus_class="Chrome_RenderWidgetHostHWND",
+        uia_class="",
+    ) is True
+
+    # 3. Standard Edit control (Telegram/Notepad/input) vs Read-Only Edit control
+    assert _resolve_editability(
+        control_type=50004,
+        is_value_avail=True,
+        value_is_readonly=False,
+        is_text_edit_avail=True,
+        range_is_readonly=None,
+        has_caret=True,
+        focus_class="Edit",
+        uia_class="Edit",
+    ) is True
+    assert _resolve_editability(
+        control_type=50004,
+        is_value_avail=True,
+        value_is_readonly=True,
+        is_text_edit_avail=False,
+        range_is_readonly=True,
+        has_caret=False,
+        focus_class="Edit",
+        uia_class="Edit",
+    ) is False
+
+    # 4. Multi-line UIA rect union & clean text normalization
+    assert union_phys_rects([(100, 200, 220, 24), (80, 228, 300, 24), (0, 0, 1, 1)]) == (80, 200, 300, 52)
+    assert _clean_uia_text("\ufffcHello\r\n\r\n\r\nWorld\ufffc ") == "Hello\n\nWorld"
+
+    # 5. Live surround color sampler returns valid WCAG RGB pairs
+    bg, fg = sample_surround_colors((120, 120, 200, 32))
+    assert len(bg) == 3 and len(fg) == 3 and all(0 <= c <= 255 for c in bg + fg)
+    print("[PASS] Smart Alt+W selection probe (editable vs read-only, rect union & surround WCAG sampling)")
+
+
 if __name__ == "__main__":
     test_ai_parser_glossary_and_slang()
     test_currency_converter()
+    test_selection_probe_logic()
     test_capture_and_black_detection()
     test_smart_line_merging()
     test_ocr_blocks_and_dark_mode()

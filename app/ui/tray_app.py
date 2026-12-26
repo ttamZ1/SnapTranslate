@@ -8,10 +8,10 @@ import time
 
 from PIL import Image
 from PySide6.QtCore import QObject, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QAction, QColor, QCursor, QFont, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from app.capture import CaptureRegion, capture_region_image, is_solid_black_frame
+from app.capture import CaptureRegion, capture_region_image, get_physical_cursor_pos, is_solid_black_frame
 from app.chat_parser import format_chat_html, format_chat_plain
 from app.config import AppConfig
 from app.history import TranslationHistory
@@ -21,8 +21,14 @@ from app.input_replace import (
     FloatingStatusToast,
     grab_focused_text,
     paste_replacement_text,
+    wait_modifiers_released,
 )
 from app.ocr import HybridOcrEngine
+from app.selection_probe import (
+    probe_active_selection,
+    sample_surround_colors,
+    union_phys_rects,
+)
 from app.text_norm import normalize_for_translation
 from app.translator import TranslatorService
 from app.tts import TtsSpeaker
@@ -69,6 +75,8 @@ class SnapTranslateController(QObject):
 
     _snipDone = Signal(int, str, str, str, str, str, int, bool, object, str)
     _inplaceDone = Signal(int, QRect, object, str)
+    _selectionOverlayReady = Signal(QRect, object, str, str, str, str, str, int, bool)
+    _liveSnipRequested = Signal()
     _ocrCopyDone = Signal(int, str, str)
     _snipNotice = Signal(int, str, str)
     _toastRequested = Signal(str, bool)
@@ -91,7 +99,9 @@ class SnapTranslateController(QObject):
         self._last_raw_blocks = []
         self._last_img_size = (1, 1)
         self._last_full_translated = ""
+        self._last_selection_card: dict | None = None
         self._replacing_busy = False
+        self._live_probing = False
 
         self._toast = FloatingStatusToast()
         self._toastRequested.connect(lambda msg, err: self._toast.show_toast(msg, is_error=err))
@@ -129,13 +139,15 @@ class SnapTranslateController(QObject):
         self._popup.speakRequested.connect(self._tts.speak)
 
         self._inplace = InPlaceOverlay(ui_lang=self._config.target_lang)
-        self._inplace.switchToCardRequested.connect(self._popup.show)
+        self._inplace.switchToCardRequested.connect(self._open_card_from_inplace)
 
         self._live_frame = LiveTranslateFrame(self._config, self._ocr, self._translator)
         self._live_frame.targetLanguageChanged.connect(self._on_target_lang_changed)
 
         self._snipDone.connect(self._handle_snip_done)
         self._inplaceDone.connect(self._handle_inplace_done)
+        self._selectionOverlayReady.connect(self._handle_selection_overlay_ready)
+        self._liveSnipRequested.connect(lambda: self._begin_snip("live_select", "hint_live"))
         self._ocrCopyDone.connect(self._handle_ocr_copy_done)
         self._snipNotice.connect(self._handle_snip_notice)
 
@@ -321,10 +333,151 @@ class SnapTranslateController(QObject):
         self._begin_snip("ocr_copy", "hint_ocr")
 
     def trigger_live_select(self) -> None:
+        """Smart Alt+W:
+        - If Live Frame is open -> close it.
+        - If text is currently highlighted (tô đen):
+            * Editable field (chat input / Word / Notepad) -> translate & replace selection in place.
+            * Read-only surface (webpage / Telegram message / PDF) -> instant AR overlay right over highlight.
+        - Otherwise (nothing highlighted) -> open Live Pin Frame selector (with Dịch đè AR).
+        """
         if self._live_frame.isVisible():
             self._live_frame.stop_and_hide()
             return
-        self._begin_snip("live_select", "hint_live")
+        if self._inplace.isVisible():
+            self._inplace.hide()
+            return
+        if self._live_probing or self._replacing_busy:
+            return
+        self._live_probing = True
+
+        # Capture exact DPI-matched cursor anchors before entering worker thread
+        cursor_qt = QCursor.pos()
+        cursor_phys = get_physical_cursor_pos()
+        scr = QGuiApplication.screenAt(cursor_qt) or QGuiApplication.primaryScreen()
+        dpr = float(scr.devicePixelRatio() or 1.0) if scr else 1.0
+        avail = scr.availableGeometry() if scr else QRect(0, 0, 1920, 1080)
+
+        ui_lang = self._config.target_lang
+        source_lang = self._config.source_lang
+        secondary_lang = self._config.secondary_lang
+        smart_flip = self._config.smart_auto_flip
+        replace_mode = self._config.replace_target_lang
+
+        def worker() -> None:
+            t0 = time.perf_counter()
+            try:
+                sel = probe_active_selection()
+                if not sel.has_selection or not sel.text.strip():
+                    self._liveSnipRequested.emit()
+                    return
+
+                if sel.is_editable:
+                    # Editable box/document: translate ONLY highlighted span and overwrite directly
+                    if replace_mode and replace_mode != "auto_flip":
+                        tr = self._translator.translate(
+                            sel.text,
+                            target_lang=replace_mode,
+                            source_lang="auto",
+                            smart_auto_flip=False,
+                        )
+                    else:
+                        tr = self._translator.translate(
+                            sel.text,
+                            target_lang=ui_lang,
+                            source_lang="auto",
+                            smart_auto_flip=True,
+                            secondary_lang=secondary_lang,
+                        )
+                    translated = tr.translated_text.strip()
+                    if not translated:
+                        self._toastRequested.emit(t(ui_lang, "err_translate"), True)
+                        return
+
+                    if not sel.used_clipboard:
+                        wait_modifiers_released()
+                    paste_replacement_text(translated, sel.orig_clip)
+                    ms = int((time.perf_counter() - t0) * 1000)
+                    self._history.add(
+                        tr.detected_source, tr.target_lang, sel.text, translated, tr.provider or "Replace"
+                    )
+                    self._toastRequested.emit(
+                        t(
+                            ui_lang,
+                            "replace_done",
+                            src=tr.detected_source.upper(),
+                            tgt=tr.target_lang.upper(),
+                            ms=ms,
+                        ),
+                        False,
+                    )
+                    return
+
+                # Read-only text (browser, Telegram message, PDF, etc.):
+                # Translate directly (zero OCR!) and paint AR overlay right on top of highlighted text
+                tr = self._translator.translate(
+                    sel.text,
+                    target_lang=ui_lang,
+                    source_lang=source_lang,
+                    smart_auto_flip=smart_flip,
+                    secondary_lang=secondary_lang,
+                )
+                translated = tr.translated_text.strip()
+                if not translated:
+                    self._toastRequested.emit(t(ui_lang, "err_translate"), True)
+                    return
+
+                union_p = union_phys_rects(sel.phys_rects)
+                if union_p is not None:
+                    px, py, pw, ph = union_p
+                    bg_rgb, fg_rgb = sample_surround_colors(union_p)
+                    lx = int(round(cursor_qt.x() + (px - cursor_phys[0]) / dpr))
+                    ly = int(round(cursor_qt.y() + (py - cursor_phys[1]) / dpr))
+                    lw = max(84, min(avail.width() - 40, int(round(pw / dpr))))
+                    lh = max(24, min(avail.height() - 120, int(round(ph / dpr))))
+                    anchor_rect = QRect(lx, ly, lw, lh)
+                else:
+                    # Fallback for custom apps without UIA TextRange rects (e.g. Qt Telegram bubbles):
+                    # sample cleanly above the cursor line and anchor directly over the highlighted phrase
+                    bg_rgb, fg_rgb = sample_surround_colors(
+                        (cursor_phys[0] - 80, cursor_phys[1] - 34, 160, 18)
+                    )
+                    est_w = min(460, max(190, len(translated) * 7 + 44))
+                    est_lines = max(1, (len(translated) // 48) + 1)
+                    est_h = max(30, min(260, est_lines * 24 + 12))
+                    lx = max(avail.left() + 10, min(cursor_qt.x() - int(est_w * 0.65), avail.right() - est_w - 10))
+                    ly = max(avail.top() + 44, min(cursor_qt.y() - est_h // 2, avail.bottom() - est_h - 10))
+                    anchor_rect = QRect(lx, ly, est_w, est_h)
+
+                block = RenderedBlock(
+                    rel_x=0.0,
+                    rel_y=0.0,
+                    rel_w=float(anchor_rect.width()),
+                    rel_h=float(anchor_rect.height()),
+                    translated=translated,
+                    original=sel.text,
+                    bg_rgb=bg_rgb,
+                    fg_rgb=fg_rgb,
+                )
+                ms = int((time.perf_counter() - t0) * 1000)
+                prov = tr.provider or "Highlight"
+                self._history.add(tr.detected_source, tr.target_lang, sel.text, translated, prov)
+                self._selectionOverlayReady.emit(
+                    anchor_rect,
+                    [block],
+                    sel.text,
+                    translated,
+                    tr.detected_source,
+                    tr.target_lang,
+                    prov,
+                    ms,
+                    tr.auto_flipped,
+                )
+            except Exception as exc:
+                self._toastRequested.emit(str(exc), True)
+            finally:
+                self._live_probing = False
+
+        threading.Thread(target=worker, daemon=True, name="alt-w-smart").start()
 
     def trigger_input_replace(self) -> None:
         """Translate typed/selected text in the active input box and replace it directly in place."""
@@ -598,6 +751,7 @@ class SnapTranslateController(QObject):
     ) -> None:
         if job_id != self._job_seq:
             return
+        self._last_selection_card = None
         self._last_rendered_blocks = blocks
         self._last_full_translated = translated
         self._popup.show_result(
@@ -622,8 +776,59 @@ class SnapTranslateController(QObject):
     ) -> None:
         if job_id != self._job_seq:
             return
+        self._last_selection_card = None
         self._popup.hide()
         self._inplace.show_blocks(global_rect, blocks, full_translated)
+
+    def _handle_selection_overlay_ready(
+        self,
+        anchor_rect: QRect,
+        blocks: list[RenderedBlock],
+        original: str,
+        translated: str,
+        detected_src: str,
+        target_lang: str,
+        provider: str,
+        elapsed_ms: int,
+        auto_flipped: bool,
+    ) -> None:
+        self._popup.hide()
+        self._last_global_rect = anchor_rect
+        self._last_rendered_blocks = blocks
+        self._last_full_translated = translated
+        self._last_selection_card = {
+            "anchor_rect": anchor_rect,
+            "original": original,
+            "translated": translated,
+            "detected_src": detected_src,
+            "target_lang": target_lang,
+            "provider": provider,
+            "elapsed_ms": elapsed_ms,
+            "auto_flipped": auto_flipped,
+        }
+        if self._config.auto_copy_translation and translated:
+            QApplication.clipboard().setText(translated)
+        self._inplace.show_blocks(anchor_rect, blocks, translated)
+
+    def _open_card_from_inplace(self) -> None:
+        card = self._last_selection_card
+        if card is not None:
+            self._popup.set_target_lang(card["target_lang"])
+            self._popup.show_loading(card["anchor_rect"], CaptureRegion(0, 0, 10, 10))
+            self._popup.show_result(
+                original_text=card["original"],
+                translated_text=card["translated"],
+                detected_source=card["detected_src"],
+                target_lang=card["target_lang"],
+                ocr_engine=card["provider"],
+                elapsed_ms=card["elapsed_ms"],
+                auto_copy=False,
+                auto_flipped=card["auto_flipped"],
+                has_inplace_blocks=True,
+                rich_html="",
+            )
+            return
+        self._popup.show()
 
     def _show_cached_inplace(self) -> None:
         if self._last_rendered_blocks and not self._last_global_rect.isNull():
