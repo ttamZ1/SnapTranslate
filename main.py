@@ -35,6 +35,10 @@ def _signal_existing_instance_to_show() -> bool:
 
 def main() -> int:
     start_minimized = "--minimized" in sys.argv
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ttamZ1.SnapTranslate")
+    except Exception:
+        pass
     mutex = _acquire_single_instance_mutex()
     app = QApplication(sys.argv)
     app.setApplicationName("SnapTranslate")

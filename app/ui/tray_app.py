@@ -88,6 +88,7 @@ class SnapTranslateController(QObject):
         self._localePackReady.connect(self._on_locale_pack_ready)
 
         self._app_icon = build_tray_icon()
+        self._app.setWindowIcon(self._app_icon)
         self._main_window = MainWindow(
             config=self._config,
             translator=self._translator,
