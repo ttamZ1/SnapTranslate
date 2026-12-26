@@ -139,6 +139,28 @@ class ScreenRegionCapturer(
     }
 
     /**
+     * Grab an immutable RAM copy of the full screen after briefly waiting for a fresh frame
+     * (so hiding the floating bubble is reflected), falling back to the latest clean frame on static screens.
+     */
+    suspend fun captureFullScreen(): Bitmap? {
+        if (released) return null
+        ensureDisplayMatchesOrientation()
+
+        val startMs = System.currentTimeMillis()
+        val seqAtCall = frameSeq.get()
+        var attempts = 0
+        while (attempts < 4) {
+            if (frameSeq.get() > seqAtCall && lastFrameTimeMs >= startMs) {
+                val fresh = copyLatestFrame()
+                if (fresh != null) return fresh
+            }
+            delay(28)
+            attempts++
+        }
+        return captureCleanSnapshot()
+    }
+
+    /**
      * Grab an immutable RAM copy of the clean full screen BEFORE showing the dark selection overlay.
      * Guarantees crisp, un-dimmed pixels even on 100% static screens (manga, chat, webpages).
      */

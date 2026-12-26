@@ -13,7 +13,14 @@ data class TranslationResult(
     val detectedSource: String,
     val targetLang: String,
     val provider: String,
-    val autoFlipped: Boolean = false
+    val autoFlipped: Boolean = false,
+    val skipped: Boolean = false
+)
+
+data class ScreenDirectionDecision(
+    val effectiveTarget: String,
+    val autoFlipped: Boolean,
+    val skipIndices: Set<Int>
 )
 
 data class TranslationEngineConfig(
@@ -115,6 +122,249 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
             )
         }
         return first
+    }
+
+    /**
+     * Cohesive full-screen batch translator (1 HTTP request for up to 25 blocks on Microsoft Edge
+     * or 30 blocks on AI mode), with screen-level direction detection so native UI labels are never
+     * accidentally flipped into another language on mixed-language screens.
+     */
+    fun translateBatch(
+        texts: List<String>,
+        targetLang: String = "vi",
+        sourceLang: String = "auto",
+        smartAutoFlip: Boolean = true,
+        secondaryLang: String = "en",
+        engineConfig: TranslationEngineConfig = TranslationEngineConfig()
+    ): List<TranslationResult> {
+        if (texts.isEmpty()) return emptyList()
+
+        val decision = decideScreenDirection(
+            texts = texts,
+            targetLang = targetLang,
+            smartAutoFlip = smartAutoFlip && sourceLang == "auto",
+            secondaryLang = secondaryLang
+        )
+        val effTarget = decision.effectiveTarget
+        val flipped = decision.autoFlipped
+        val skipSet = decision.skipIndices
+
+        val mode = resolveEffectiveMode(engineConfig)
+        val glossary = parseGlossary(engineConfig.glossaryText)
+        val sig = "$mode|${engineConfig.aiProviderId}|${engineConfig.aiModel}|${engineConfig.style}|${engineConfig.currencyTarget}|${engineConfig.currencyMode}|${glossary.hashCode()}"
+
+        val results = arrayOfNulls<TranslationResult>(texts.size)
+        val pendingIndices = mutableListOf<Int>()
+
+        for (i in texts.indices) {
+            val raw = texts[i].trim()
+            if (raw.isEmpty() || i in skipSet) {
+                results[i] = TranslationResult(raw, targetLang, effTarget, "skip", autoFlipped = false, skipped = true)
+                continue
+            }
+            val cKey = "$sig|batch|$sourceLang|$effTarget|$raw"
+            val cached = synchronized(cacheLock) { cache[cKey] }
+            if (cached != null) {
+                results[i] = cached.copy(autoFlipped = flipped)
+            } else {
+                pendingIndices.add(i)
+            }
+        }
+
+        if (pendingIndices.isEmpty()) {
+            return results.mapIndexed { idx, r ->
+                r ?: TranslationResult(texts[idx], sourceLang, effTarget, "none", flipped, skipped = true)
+            }
+        }
+
+        // Deduplicate identical strings within the pending batch
+        val uniqueOrder = LinkedHashMap<String, MutableList<Int>>()
+        for (idx in pendingIndices) {
+            val cleaned = texts[idx].trim()
+            uniqueOrder.getOrPut(cleaned) { mutableListOf() }.add(idx)
+        }
+        val uniqueTexts = uniqueOrder.keys.toList()
+        val uniqueResults = arrayOfNulls<TranslationResult>(uniqueTexts.size)
+
+        // 1. Try cohesive AI JSON batch first (1 round-trip with full screen context!)
+        if (mode == "ai") {
+            val chunkSize = 28
+            var offset = 0
+            while (offset < uniqueTexts.size) {
+                val end = minOf(uniqueTexts.size, offset + chunkSize)
+                val slice = uniqueTexts.subList(offset, end)
+                val aiSlice = runCatching {
+                    translateBatchWithAi(slice, effTarget, sourceLang, engineConfig, glossary)
+                }.getOrNull()
+                if (aiSlice != null && aiSlice.size == slice.size) {
+                    for (k in slice.indices) {
+                        uniqueResults[offset + k] = aiSlice[k].copy(autoFlipped = flipped)
+                    }
+                }
+                offset = end
+            }
+        }
+
+        // 2. Fill remaining items via single-call Microsoft Edge Neural batch (up to 25 per POST!)
+        val missingAfterAi = uniqueTexts.indices.filter { uniqueResults[it] == null }
+        if (missingAfterAi.isNotEmpty() && mode != "google") {
+            val chunkSize = 25
+            var pos = 0
+            while (pos < missingAfterAi.size) {
+                val end = minOf(missingAfterAi.size, pos + chunkSize)
+                val idxChunk = missingAfterAi.subList(pos, end)
+                val slice = idxChunk.map { uniqueTexts[it] }
+                val edgeSlice = translateMicrosoftEdgeBatch(slice, effTarget, sourceLang, glossary, engineConfig)
+                if (edgeSlice != null && edgeSlice.size == slice.size) {
+                    for (k in idxChunk.indices) {
+                        uniqueResults[idxChunk[k]] = edgeSlice[k].copy(autoFlipped = flipped)
+                    }
+                }
+                pos = end
+            }
+        }
+
+        // 3. Fallback any still-missing items cleanly (Google / DeepL / MyMemory)
+        val stillMissing = uniqueTexts.indices.filter { uniqueResults[it] == null }
+        val preferGoogle = (mode == "google")
+        for (uIdx in stillMissing) {
+            val orig = uniqueTexts[uIdx]
+            val res = runCatching {
+                if (mode == "deepl") {
+                    callDeepLOnce(engineConfig.aiApiKey, orig, effTarget, sourceLang, engineConfig.style)
+                } else {
+                    translateOnceFree(orig, effTarget, sourceLang, sig, preferGoogle, glossary, engineConfig)
+                }
+            }.getOrNull()
+            uniqueResults[uIdx] = (res ?: TranslationResult(orig, sourceLang, effTarget, "fallback", skipped = true))
+                .copy(autoFlipped = flipped)
+        }
+
+        // Map unique results back, mark unchanged / already-target items as skipped, and populate cache
+        uniqueTexts.forEachIndexed { uIdx, orig ->
+            val rawRes = uniqueResults[uIdx]
+                ?: TranslationResult(orig, sourceLang, effTarget, "none", flipped, skipped = true)
+            val isUnchanged = isEffectivelyIdentical(orig, rawRes.translatedText)
+            val alreadyTarget = !flipped &&
+                rawRes.detectedSource.isNotBlank() &&
+                rawRes.detectedSource != "auto" &&
+                sameBaseLang(rawRes.detectedSource, effTarget) &&
+                isUnchanged
+            val finalRes = rawRes.copy(skipped = rawRes.skipped || isUnchanged || alreadyTarget)
+
+            val cKey = "$sig|batch|$sourceLang|$effTarget|$orig"
+            synchronized(cacheLock) { cache[cKey] = finalRes }
+            for (origIdx in uniqueOrder[orig].orEmpty()) {
+                results[origIdx] = finalRes
+            }
+        }
+
+        return results.mapIndexed { idx, r ->
+            r ?: TranslationResult(texts[idx], sourceLang, effTarget, "none", flipped, skipped = true)
+        }
+    }
+
+    private fun translateBatchWithAi(
+        texts: List<String>,
+        targetLang: String,
+        sourceLang: String,
+        cfg: TranslationEngineConfig,
+        glossary: List<Pair<String, String>>
+    ): List<TranslationResult>? {
+        val joinedSample = texts.joinToString("\n")
+        val currHints = CurrencyConverter.buildAiHints(joinedSample, cfg.currencyTarget, targetLang, cfg.currencyMode)
+        val styleGuide = when (cfg.style) {
+            "formal" -> "Translate naturally into polished $targetLang."
+            "concise" -> "Translate into crisp, concise $targetLang ideal for screen overlay boxes (avoid bloating length)."
+            "literal" -> "Translate accurately into clear $targetLang."
+            else -> "Translate into smooth, idiomatic, everyday $targetLang like a native speaker. Keep translations concise so they fit cleanly over the original UI/chat boxes."
+        }
+        val sysLines = mutableListOf(
+            "You are an expert bilingual screen translator translating multiple UI/chat/article blocks from ONE screen.",
+            styleGuide,
+            "Use the surrounding blocks as shared context so names, chat replies, and terminology stay consistent.",
+            "Keep brand names, usernames, URLs, and items already in $targetLang untouched."
+        )
+        if (sourceLang.isNotBlank() && sourceLang != "auto") {
+            sysLines.add("Source language: $sourceLang.")
+        }
+        val matched = glossary.filter { joinedSample.contains(it.first, ignoreCase = true) }.take(15)
+        if (matched.isNotEmpty()) {
+            sysLines.add("Glossary: " + matched.joinToString("; ") { "${it.first}=>${it.second}" })
+        }
+        if (currHints.isNotBlank()) {
+            sysLines.add(currHints)
+        }
+        sysLines.add("Return ONLY valid JSON with exact same item count (${texts.size}): {\"src\":\"<iso>\",\"items\":[\"<t0>\",\"<t1>\",...]}. No markdown, no extra text.")
+
+        val inputJson = JSONArray().apply { texts.forEach { put(it) } }.toString()
+        val raw = if (cfg.aiProtocol == "gemini") {
+            callGemini(cfg, sysLines.joinToString("\n"), inputJson, maxTokens = 2600)
+        } else {
+            callOpenAiCompat(cfg, sysLines.joinToString("\n"), inputJson, maxTokens = 2600)
+        }
+        val obj = extractJsonObject(raw) ?: return null
+        val items = obj.optJSONArray("items") ?: return null
+        if (items.length() != texts.size) return null
+        val det = obj.optString("src", sourceLang).ifBlank { sourceLang }
+        return List(texts.size) { i ->
+            val out = items.optString(i, "").trim().ifEmpty { texts[i] }
+            TranslationResult(out, det, targetLang, "AI · ${cfg.aiBadge}")
+        }
+    }
+
+    private fun translateMicrosoftEdgeBatch(
+        texts: List<String>,
+        targetLang: String,
+        sourceLang: String,
+        glossary: List<Pair<String, String>>,
+        cfg: TranslationEngineConfig
+    ): List<TranslationResult>? {
+        if (texts.isEmpty()) return emptyList()
+        return try {
+            val edgeTo = toEdgeLang(targetLang)
+            val preppedList = mutableListOf<String>()
+            val restoresList = mutableListOf<List<Pair<String, String>>>()
+
+            for (txt in texts) {
+                val norm = normalizeChatSlang(txt)
+                val (currText, currRestores) = CurrencyConverter.prepareForMt(
+                    norm, cfg.currencyTarget, targetLang, cfg.currencyMode
+                )
+                val (shielded, glossRestores) = applyGlossaryShield(currText, glossary, targetLang)
+                preppedList.add(shielded)
+                restoresList.add(glossRestores + currRestores)
+            }
+
+            // Only pass an explicit 'from' hint if user fixed sourceLang OR EVERY item shares one non-Latin script
+            val fromHint = if (sourceLang.isNotBlank() && sourceLang != "auto") {
+                toEdgeLang(sourceLang)
+            } else {
+                val hints = texts.map { explicitScriptHintForEdge(it) }.toSet()
+                if (hints.size == 1 && hints.first().isNotEmpty()) hints.first() else ""
+            }
+
+            val url = buildString {
+                append("https://edge.microsoft.com/translate/translatetext?to=")
+                append(URLEncoder.encode(edgeTo, "UTF-8"))
+                append("&isEnterpriseClient=false")
+                if (fromHint.isNotEmpty()) {
+                    append("&from=")
+                    append(URLEncoder.encode(fromHint, "UTF-8"))
+                }
+            }
+            val payload = JSONArray().apply { preppedList.forEach { put(it) } }.toString()
+            val body = httpPostJson(url, payload, emptyMap(), timeoutMs = 10000) ?: return null
+            val parsed = parseMicrosoftEdgeBatchResponse(body, targetLang, fromHint.ifEmpty { sourceLang })
+                ?: return null
+            if (parsed.size != texts.size) return null
+
+            parsed.mapIndexed { idx, res ->
+                res.copy(translatedText = restoreGlossaryShield(res.translatedText, restoresList[idx]))
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun testAiConnection(
@@ -236,7 +486,12 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
         return TranslationResult(plain, sourceLang, targetLang, "AI · ${cfg.aiBadge}", false)
     }
 
-    private fun callGemini(cfg: TranslationEngineConfig, sysPrompt: String, userText: String): String {
+    private fun callGemini(
+        cfg: TranslationEngineConfig,
+        sysPrompt: String,
+        userText: String,
+        maxTokens: Int = 1024
+    ): String {
         if (cfg.aiApiKey.isBlank()) throw RuntimeException("Missing Gemini API key")
         val base = cfg.aiBaseUrl.trimEnd('/')
         val url = "$base/models/${cfg.aiModel}:generateContent?key=${URLEncoder.encode(cfg.aiApiKey, "UTF-8")}"
@@ -248,7 +503,7 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
             }))
             put("generationConfig", JSONObject().apply {
                 put("temperature", 0.15)
-                put("maxOutputTokens", 1024)
+                put("maxOutputTokens", maxTokens)
                 put("responseMimeType", "application/json")
             })
         }
@@ -264,7 +519,12 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
         return sb.toString().trim()
     }
 
-    private fun callOpenAiCompat(cfg: TranslationEngineConfig, sysPrompt: String, userText: String): String {
+    private fun callOpenAiCompat(
+        cfg: TranslationEngineConfig,
+        sysPrompt: String,
+        userText: String,
+        maxTokens: Int = 1024
+    ): String {
         val base = cfg.aiBaseUrl.trimEnd('/')
         val url = "$base/chat/completions"
         val headers = mutableMapOf<String, String>()
@@ -274,7 +534,7 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
         val payload = JSONObject().apply {
             put("model", cfg.aiModel)
             put("temperature", 0.15)
-            put("max_tokens", 1024)
+            put("max_tokens", maxTokens)
             put("messages", JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", sysPrompt))
                 put(JSONObject().put("role", "user").put("content", userText))
@@ -750,14 +1010,92 @@ class TranslationClient(private val cacheCapacity: Int = 180) {
             targetLang: String,
             fallbackSource: String
         ): TranslationResult? {
+            return parseMicrosoftEdgeBatchResponse(body, targetLang, fallbackSource)?.firstOrNull()
+        }
+
+        fun parseMicrosoftEdgeBatchResponse(
+            body: String,
+            targetLang: String,
+            fallbackSource: String
+        ): List<TranslationResult>? {
             val arr = JSONArray(body)
             if (arr.length() == 0) return null
-            val first = arr.optJSONObject(0) ?: return null
-            val trans = first.optJSONArray("translations")?.optJSONObject(0)?.optString("text")?.trim()
-            if (trans.isNullOrEmpty()) return null
-            val detRaw = first.optJSONObject("detectedLanguage")?.optString("language")?.ifBlank { fallbackSource }
-                ?: fallbackSource
-            return TranslationResult(trans, normEdgeDetected(detRaw), targetLang, "Microsoft")
+            val out = mutableListOf<TranslationResult>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: return null
+                val trans = item.optJSONArray("translations")?.optJSONObject(0)?.optString("text")?.trim()
+                if (trans.isNullOrEmpty()) return null
+                val detRaw = item.optJSONObject("detectedLanguage")?.optString("language")?.ifBlank { fallbackSource }
+                    ?: fallbackSource
+                out.add(TranslationResult(trans, normEdgeDetected(detRaw), targetLang, "Microsoft"))
+            }
+            return out
+        }
+
+        fun isEffectivelyIdentical(a: String, b: String): Boolean {
+            val cleanA = a.lowercase().replace(Regex("[\\s\\p{Punct}]+"), "")
+            val cleanB = b.lowercase().replace(Regex("[\\s\\p{Punct}]+"), "")
+            return cleanA.isEmpty() || cleanA == cleanB
+        }
+
+        /**
+         * Screen-level language direction solver:
+         * - On mixed screens (e.g. Chinese/English app + Vietnamese phone UI), keeps targetLang
+         *   and skips blocks already clearly in targetLang so native UI buttons stay clean.
+         * - Only triggers Auto-Flip when the overwhelming majority of the screen is already in targetLang.
+         */
+        fun decideScreenDirection(
+            texts: List<String>,
+            targetLang: String,
+            smartAutoFlip: Boolean,
+            secondaryLang: String
+        ): ScreenDirectionDecision {
+            val tgtBase = targetLang.substringBefore("-").lowercase()
+            val alreadyTargetIndices = mutableSetOf<Int>()
+            var foreignCount = 0
+            var targetCount = 0
+
+            texts.forEachIndexed { idx, raw ->
+                val s = raw.trim()
+                if (s.isEmpty()) return@forEachIndexed
+                val scriptHint = explicitScriptHintForEdge(s)
+                val guessed = when {
+                    scriptHint.isNotEmpty() -> normEdgeDetected(scriptHint)
+                    isLikelyVietnamese(s) -> "vi"
+                    else -> ""
+                }
+                val gBase = guessed.substringBefore("-").lowercase()
+                when {
+                    gBase.isNotEmpty() && gBase == tgtBase -> {
+                        targetCount++
+                        alreadyTargetIndices.add(idx)
+                    }
+                    gBase.isNotEmpty() && gBase != tgtBase -> {
+                        foreignCount++
+                    }
+                    // Pure ASCII English-looking text when target is non-English (e.g. Vietnamese)
+                    tgtBase != "en" && EN_STRONG_RE.containsMatchIn(s) -> {
+                        foreignCount++
+                    }
+                    tgtBase != "en" && Regex("[A-Za-z]{3,}").findAll(s).count() >= 2 -> {
+                        foreignCount++
+                    }
+                    tgtBase == "en" && EN_STRONG_RE.containsMatchIn(s) -> {
+                        targetCount++
+                        alreadyTargetIndices.add(idx)
+                    }
+                }
+            }
+
+            val canFlip = smartAutoFlip && secondaryLang.isNotBlank() && !sameBaseLang(targetLang, secondaryLang)
+            val totalClassified = targetCount + foreignCount
+            if (canFlip && totalClassified > 0 && targetCount > 0 && foreignCount == 0) {
+                return ScreenDirectionDecision(secondaryLang, autoFlipped = true, skipIndices = emptySet())
+            }
+            if (canFlip && totalClassified >= 4 && targetCount.toFloat() / totalClassified >= 0.85f) {
+                return ScreenDirectionDecision(secondaryLang, autoFlipped = true, skipIndices = emptySet())
+            }
+            return ScreenDirectionDecision(targetLang, autoFlipped = false, skipIndices = alreadyTargetIndices)
         }
 
         fun parseClients5Response(

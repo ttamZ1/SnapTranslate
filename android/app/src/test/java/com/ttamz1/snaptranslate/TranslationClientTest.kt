@@ -1,9 +1,14 @@
 package com.ttamz1.snaptranslate
 
 import com.ttamz1.snaptranslate.core.CurrencyConverter
+import com.ttamz1.snaptranslate.core.OcrProcessor
+import com.ttamz1.snaptranslate.core.RawOcrLine
 import com.ttamz1.snaptranslate.core.TranslationClient
 import com.ttamz1.snaptranslate.model.UiStrings
+import com.ttamz1.snaptranslate.overlay.InPlaceOverlayView
+import com.ttamz1.snaptranslate.overlay.OverlayBoxSpec
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -122,5 +127,98 @@ class TranslationClientTest {
         val (inMt, inRestores) = CurrencyConverter.prepareForMt("外套 299元 包邮", "auto", "vi", "smart")
         assertTrue(inMt.contains("299元") && inMt.contains("SNAPCUR0X") && inRestores.size == 1)
         assertTrue(inRestores[0].second.contains("đ)"))
+    }
+
+    @Test
+    fun ocrParagraphGroupingAndNoiseFiltering() {
+        // CJK wrapped lines merge with ZERO bogus spaces; separate colored chat bubble stays separate
+        val lines = listOf(
+            RawOcrLine(40, 200, 620, 240, "今天天气", 24, 37, 51),
+            RawOcrLine(40, 248, 520, 288, "非常好啊", 24, 37, 51),
+            RawOcrLine(40, 305, 620, 345, "Next bubble different color", 255, 255, 255),
+            // Large heading vs small body should stay separate
+            RawOcrLine(40, 420, 500, 500, "Breaking News", 255, 255, 255),
+            RawOcrLine(40, 512, 700, 548, "Small body paragraph here.", 255, 255, 255),
+            // Two separate columns on same row should stay separate
+            RawOcrLine(20, 620, 200, 660, "Home", 20, 20, 20),
+            RawOcrLine(420, 620, 600, 660, "Settings", 20, 20, 20)
+        )
+        val grouped = OcrProcessor.groupLinesIntoParagraphs(lines, screenHeight = 2400)
+        assertEquals(6, grouped.size)
+        assertEquals("今天天气非常好啊", grouped[0].text)
+        assertEquals("Next bubble different color", grouped[1].text)
+        assertEquals("Breaking News", grouped[2].text)
+        assertEquals("Small body paragraph here.", grouped[3].text)
+        assertEquals("Home", grouped[4].text)
+        assertEquals("Settings", grouped[5].text)
+
+        // Latin de-hyphenation
+        assertEquals("translation", OcrProcessor.joinSmartText("trans-", "lation"))
+
+        // Noise filtering
+        assertFalse(OcrProcessor.isTranslatableText("15:24"))
+        assertFalse(OcrProcessor.isTranslatableText("8:07 CH"))
+        assertFalse(OcrProcessor.isTranslatableText("5G"))
+        assertFalse(OcrProcessor.isTranslatableText("87%"))
+        assertFalse(OcrProcessor.isTranslatableText("https://example.com"))
+        assertFalse(OcrProcessor.isTranslatableText("SU"))
+        assertTrue(OcrProcessor.isTranslatableText("买"))
+        assertTrue(OcrProcessor.isTranslatableText("Hello world"))
+    }
+
+    @Test
+    fun batchParsingAndScreenLevelDirection() {
+        val batchJson = """[
+            {"detectedLanguage":{"language":"en","score":1.0},"translations":[{"text":"Xin chào","to":"vi"}]},
+            {"detectedLanguage":{"language":"zh-Hans","score":1.0},"translations":[{"text":"Áo khoác đẹp","to":"vi"}]}
+        ]"""
+        val parsed = TranslationClient.parseMicrosoftEdgeBatchResponse(batchJson, "vi", "auto")
+        assertNotNull(parsed)
+        assertEquals(2, parsed!!.size)
+        assertEquals("Xin chào", parsed[0].translatedText)
+        assertEquals("zh-CN", parsed[1].detectedSource)
+
+        // Mixed screen (Chinese + English + Vietnamese UI button): keep target='vi' and skip Vietnamese button!
+        val mixed = TranslationClient.decideScreenDirection(
+            texts = listOf("这件外套 299元", "Free shipping today", "Tìm kiếm", "Gửi tin nhắn"),
+            targetLang = "vi",
+            smartAutoFlip = true,
+            secondaryLang = "en"
+        )
+        assertEquals("vi", mixed.effectiveTarget)
+        assertFalse(mixed.autoFlipped)
+        assertTrue(2 in mixed.skipIndices && 3 in mixed.skipIndices)
+        assertFalse(0 in mixed.skipIndices || 1 in mixed.skipIndices)
+
+        // Pure Vietnamese screen with auto-flip ON -> cleanly flips entire screen to English
+        val pureVi = TranslationClient.decideScreenDirection(
+            texts = listOf("Chào bạn hôm nay thế nào?", "Mình đang kiểm tra đơn hàng này"),
+            targetLang = "vi",
+            smartAutoFlip = true,
+            secondaryLang = "en"
+        )
+        assertEquals("en", pureVi.effectiveTarget)
+        assertTrue(pureVi.autoFlipped)
+        assertTrue(pureVi.skipIndices.isEmpty())
+    }
+
+    @Test
+    fun overlayBudgetsPreventParagraphAndColumnOverlap() {
+        val specs = listOf(
+            // Stacked paragraphs
+            OverlayBoxSpec(40f, 100f, 960f, 160f),
+            OverlayBoxSpec(40f, 180f, 960f, 240f),
+            OverlayBoxSpec(40f, 260f, 960f, 320f),
+            // Two side-by-side tabs on the same row
+            OverlayBoxSpec(20f, 420f, 220f, 465f),
+            OverlayBoxSpec(260f, 420f, 460f, 465f)
+        )
+        val budgets = InPlaceOverlayView.computeBlockBudgets(specs, viewW = 1080f, viewH = 2200f, gapX = 10f, gapY = 8f)
+        assertEquals(5, budgets.size)
+        // Paragraph 0 must NEVER overlap Paragraph 1; Paragraph 1 must NEVER overlap Paragraph 2
+        assertTrue(budgets[0].top + budgets[0].maxHeight <= specs[1].top - 7f)
+        assertTrue(budgets[1].top + budgets[1].maxHeight <= specs[2].top - 7f)
+        // Left tab must NEVER expand over Right tab
+        assertTrue(budgets[3].left + budgets[3].maxWidth <= specs[4].left - 9f)
     }
 }

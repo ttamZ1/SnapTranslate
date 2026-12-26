@@ -59,7 +59,7 @@ class MainActivity : AppCompatActivity() {
             binding.root.postDelayed({ refreshUi() }, 350)
             Toast.makeText(
                 this,
-                "Đã bật bong bóng 文! Chạm 文 và khoanh vùng bất kỳ đâu.",
+                "Đã bật bong bóng 文! Chạm 1 lần để dịch đè cả màn hình (giữ nhẹ để khoanh vùng).",
                 Toast.LENGTH_SHORT
             ).show()
         }

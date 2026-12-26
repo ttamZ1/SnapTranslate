@@ -69,11 +69,10 @@ python -m venv .venv
 ---
 
 ## 2. Android (`android/` — Kotlin + Material 3 + ML Kit Offline)
-- Bong bóng dịch nổi `文` tự bám mép & tự mờ + **Quick Settings Tile**.
-- Đọc 1 khung hình thuần RAM qua `MediaProjection` chuẩn Android 14 (không lưu ảnh vào Thư viện).
-- Tích hợp sẵn **4 bộ OCR offline Google ML Kit v2** (Latin / Trung / Nhật / Hàn).
-- Hỗ trợ **Thẻ nổi**, **Dịch đè tại chỗ (AR Overlay)**, **TTS**, **Dịch đảo thông minh** và **Lịch sử cục bộ**.
-- **Tự đồng bộ ngôn ngữ giao diện app:** Đổi ngôn ngữ dịch chính sang Anh / Việt / Trung / Nhật / Hàn... là toàn bộ menu, nút bấm và cài đặt tự chuyển ngôn ngữ ngay lập tức (cả Windows lẫn Android).
+- **Chạm 1 lần dịch đè CẢ MÀN HÌNH:** Chạm nhẹ bong bóng nổi `文` là tự động đọc và **dịch đè toàn bộ màn hình ngay lập tức** (không cần kéo khoanh từng vùng); nhấn giữ `文` (hoặc bấm `✂ Khoanh`) nếu chỉ muốn khoanh 1 vùng nhỏ.
+- **Dịch đè chống chồng chữ chuẩn xác:** Tự trừ độ lệch thanh trạng thái/tai thỏ, lọc thanh đồng hồ/pin/nút đã sẵn tiếng Việt, gom đoạn theo đúng từng bong bóng chat/khối chữ và giới hạn khung theo từng đoạn lân cận để **không bao giờ đè lên đoạn khác** (chạm đoạn có `…` để xem toàn văn trong thẻ kính).
+- **Dịch theo lô chuẩn ngữ cảnh + đổi tiền tệ thời gian thực:** Gom cả màn hình dịch theo lô mượt mà (hỗ trợ cả Dịch AI & Microsoft Neural miễn phí không cần key), tránh đứt mạch và tránh tự đảo nhầm nút tiếng Việt sang tiếng Anh.
+- Đọc thuần RAM qua `MediaProjection` chuẩn Android 14 (không lưu ảnh vào Thư viện), tích hợp sẵn **4 bộ OCR offline Google ML Kit v2** (Latin / Trung / Nhật / Hàn) và tự đồng bộ ngôn ngữ giao diện app.
 - Tải file **APK** trực tiếp trong mục [Releases](https://github.com/ttamZ1/SnapTranslate/releases).
 
 ---

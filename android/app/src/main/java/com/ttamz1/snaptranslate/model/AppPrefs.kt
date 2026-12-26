@@ -78,7 +78,7 @@ class AppPrefs(context: Context) {
         set(value) = prefs.edit().putString("ocr_script", value).apply()
 
     var inPlaceByDefault: Boolean
-        get() = prefs.getBoolean("in_place_default", false)
+        get() = prefs.getBoolean("in_place_default", true)
         set(value) = prefs.edit().putBoolean("in_place_default", value).apply()
 
     var smartAutoFlip: Boolean

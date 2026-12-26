@@ -101,13 +101,10 @@ python -m venv .venv
 A lightweight native **Kotlin + Material 3** companion app targeting Android 8.0 – Android 14+ (`minSdk 26`, `targetSdk 34`).
 
 ### Key Features
-- **Edge-Snapping Floating Bubble (`文`) & Quick Settings Tile:** Draggable overlay bubble that auto-dims when idle; tap once to drag-select any screen region over manga, games, browsers, or PDFs.
-- **Android 14 Compliant RAM-Only Capture:** Uses official `MediaProjection` (`foregroundServiceType="mediaProjection"`) to grab a single frame in memory, crop strictly to your dragged box, and immediately recycle the bitmap—**zero images written to device storage or gallery**.
-- **100% Offline Multi-Script OCR (Google ML Kit v2):** Bundles **Latin, Chinese, Japanese, and Korean** on-device recognizers directly inside the APK.
-- **Two Display Modes:**
-  - **Floating Material Glass Card** with Copy, Android `TextToSpeech` playback, expandable original text, and 1-tap switch to In-Place mode.
-  - **In-Place AR Overlay** painting color-matched translated pills directly over each recognized block on screen (tap anywhere to dismiss).
-- **Smart Auto-Flip** & **Local Translation History** right inside the main app.
+- **1-Tap Full-Screen In-Place Translation (`文` Bubble):** Tap the edge-snapping floating bubble **once** to instantly translate the **entire screen** right on top of every foreign text block—no tedious box-dragging required! Long-press `文` (or tap `✂ Crop` on the overlay bar) whenever you want to select a smaller region manually.
+- **Collision-Free In-Place Overlay Layout:** Automatically subtracts notch/status-bar window offsets, filters system bar clutter & already-in-target UI labels, groups lines cleanly by paragraph/bubble color, and enforces strict neighbor-aware width/height budgets so translated blocks **never overlap adjacent paragraphs** (tap any ellipsized block `…` to view its full text in a glass card).
+- **Cohesive Batch Translation + Real-Time Currency Conversion:** Translates up to 55 screen blocks cohesively in 1–2 fast batch calls (Smart AI JSON batch or zero-key Microsoft Neural batch with screen-level direction detection) plus live exchange-rate conversion.
+- **Android 14 Compliant RAM-Only Capture & Offline ML Kit v2 OCR:** Uses official `MediaProjection` (`foregroundServiceType="mediaProjection"`) and bundled **Latin, Chinese, Japanese, and Korean** on-device OCR—**zero images written to device storage or gallery**.
 
 ### Download & Build (Android)
 - **Quick Install:** Download the pre-built **`SnapTranslate-Android-v2.0.0.apk`** directly from [GitHub Releases](https://github.com/ttamZ1/SnapTranslate/releases).
